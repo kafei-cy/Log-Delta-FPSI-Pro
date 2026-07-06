@@ -108,8 +108,7 @@ void neighbor(std::vector<u64> &input_set, std::vector<block> &output_set, std::
     exband_set.resize(exband_set_size);
 
     //get w_i/2*delta 
-    std::vector<u64> processed_set(input_set.size());
-    processed_set = preprocess(input_set, dimension, delta);
+    std::vector<u64> processed_set = preprocess(input_set, dimension, delta);
 
     //exband set for simple hash
     for (u64 i = 0; i < element_size; ++i)
@@ -272,8 +271,6 @@ std::vector<block> receiver_spatial_hash_with_opprf(u32 numElements_m, u32 numEl
 
     for (u32 i = 0; i < numBins; ++i)
     {
-        std::set<u64> bin_index_set;
-
         auto bin = sIdx.mBins[i];
         auto size = sIdx.mBinSizes[i];
 
@@ -281,7 +278,7 @@ std::vector<block> receiver_spatial_hash_with_opprf(u32 numElements_m, u32 numEl
         for (u32 p = 0; p < size; ++p)
         {
             auto b = bin[p].idx(); 
-            u64 w_index = std::floor(b/exband_element);
+            u64 w_index = b / exband_element;
             simple_item_index[i][p] = w_index;
         }    	        
     }   
@@ -500,8 +497,6 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
 
     for (u32 i = 0; i < numBins; ++i)
     {
-        std::set<u64> bin_index_set;
-
         auto bin = sIdx.mBins[i];
         auto size = sIdx.mBinSizes[i];
 
@@ -509,7 +504,7 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
         for (u32 p = 0; p < size; ++p)
         {
             auto b = bin[p].idx(); 
-            u64 w_index = std::floor(b/exband_element);
+            u64 w_index = b / exband_element;
             simple_item_index[i][p] = w_index;
         }    	        
     }   
@@ -781,8 +776,6 @@ std::vector<block> receiver_spatial_hash_with_opprf_lp(u32 numElements_m, u32 nu
 
     for (u32 i = 0; i < numBins; ++i)
     {
-        std::set<u64> bin_index_set;
-
         auto bin = sIdx.mBins[i];
         auto size = sIdx.mBinSizes[i];
 
@@ -790,7 +783,7 @@ std::vector<block> receiver_spatial_hash_with_opprf_lp(u32 numElements_m, u32 nu
         for (u32 p = 0; p < size; ++p)
         {
             auto b = bin[p].idx(); 
-            u64 w_index = std::floor(b/exband_element);
+            u64 w_index = b / exband_element;
             simple_item_index[i][p] = w_index;
         }    	        
     }   
@@ -1220,8 +1213,6 @@ std::vector<block> receiver_spatial_hash_with_soprf_lp(u32 numElements_m, u32 nu
 
     for (u32 i = 0; i < numBins; ++i)
     {
-        std::set<u64> bin_index_set;
-
         auto bin = sIdx.mBins[i];
         auto size = sIdx.mBinSizes[i];
 
@@ -1229,7 +1220,7 @@ std::vector<block> receiver_spatial_hash_with_soprf_lp(u32 numElements_m, u32 nu
         for (u32 p = 0; p < size; ++p)
         {
             auto b = bin[p].idx(); 
-            u64 w_index = std::floor(b/exband_element);
+            u64 w_index = b / exband_element;
             simple_item_index[i][p] = w_index;
         }    	        
     }   
