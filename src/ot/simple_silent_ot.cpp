@@ -4,7 +4,7 @@ using namespace osuCrypto;
 namespace cp = coproto;
 
 
-void runSilentOTSender(u64 numOTs, Socket &sock, std::vector<block> m0_vec, std::vector<block> m1_vec)
+void runSilentOTSender(u64 numOTs, Socket &sock, const std::vector<block> &m0_vec, const std::vector<block> &m1_vec)
 {
     //ROT generate
     PRNG prng(sysRandomSeed());
@@ -42,7 +42,7 @@ void runSilentOTSender(u64 numOTs, Socket &sock, std::vector<block> m0_vec, std:
 }
 
 
-void runSilentOTReceiver(u64 numOTs, Socket &sock, BitVector real_choice_vec, std::vector<block> &output_vec)
+void runSilentOTReceiver(u64 numOTs, Socket &sock, const BitVector &real_choice_vec, std::vector<block> &output_vec)
 {
     //ROT generate
     PRNG prng(sysRandomSeed());

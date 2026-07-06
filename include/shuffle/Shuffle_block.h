@@ -3,7 +3,7 @@
 #include "common/define.h"
 #include "common/global.h"
 
-void permuteBlock(std::vector<u32> &pi, std::vector<block> &data);
+void permuteBlock(const std::vector<u32> &pi, std::vector<block> &data);
 
 class Shuffle2Party_block{
 public:
@@ -36,5 +36,4 @@ public:
     std::vector<block> ma, maprime, mb, mdelta;
     std::vector<u32> mPi;
 };
-
 

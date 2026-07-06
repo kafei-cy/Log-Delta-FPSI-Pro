@@ -5,12 +5,12 @@ using namespace coproto;
 
 
 
-void permuteBlock(std::vector<u32> &pi, std::vector<block> &data){
+void permuteBlock(const std::vector<u32> &pi, std::vector<block> &data){
     std::vector<block> res(data.size());
     for (size_t i = 0; i < pi.size(); ++i){
         res[i] = data[pi[i]];
     }
-    data.assign(res.begin(), res.end());
+    data.swap(res);
 }
 
 void Shuffle2Party_block::getShareCorrelation(std::string fileName){

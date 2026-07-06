@@ -6,6 +6,6 @@
 #include "libOTe/TwoChooseOne/Silent/SilentOtExtReceiver.h"
 
 
-void runSilentOTSender(u64 numOTs, Socket &sock, std::vector<block> m0_vec, std::vector<block> m1_vec);
+void runSilentOTSender(u64 numOTs, Socket &sock, const std::vector<block> &m0_vec, const std::vector<block> &m1_vec);
 
-void runSilentOTReceiver(u64 numOTs, Socket &sock, BitVector real_choice_vec, std::vector<block> &output_vec);
+void runSilentOTReceiver(u64 numOTs, Socket &sock, const BitVector &real_choice_vec, std::vector<block> &output_vec);

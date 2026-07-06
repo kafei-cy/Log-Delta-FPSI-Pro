@@ -78,7 +78,7 @@ void sender_ecs(std::vector<block> &sender_input, u32 numBins, u32 delta, u32 di
 
     //ECS phase 2
     //get mPi
-    std::vector<u32> mPi = shuffleParty.mPi;
+    const auto &mPi = shuffleParty.mPi;
     std::vector<block> permuted_input(sender_input);
     permute(mPi, permuted_input);
 
@@ -311,7 +311,7 @@ void sender_ecss(std::vector<block> &sender_input, u32 numBins, u32 delta, u32 d
 
     //ECSS phase 2
     //get mPi
-    std::vector<u32> mPi = shuffleParty.mPi;
+    const auto &mPi = shuffleParty.mPi;
     std::vector<block> permuted_input(sender_input);
     permute(mPi, permuted_input);
 

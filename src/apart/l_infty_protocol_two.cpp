@@ -45,8 +45,7 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
         std::vector<block> ps_output(numBins);
         coproto::sync_wait(shuffleParty.run(chl, ps_output));
 
-        std::vector<u32> mPi(numBins);
-        mPi = shuffleParty.mPi;
+        const auto &mPi = shuffleParty.mPi;
 
         //protocol phase 8
         //use PEQT from oprf

@@ -1,8 +1,46 @@
 #include "spatial_hash/spatial_hash_u64.h"
 
+#include <algorithm>
+#include <utility>
+
 using namespace oc;
 
 u64 empty_bin_tip = 0xFFFFFFFFFFFFFFFF;
+
+namespace {
+
+void deduplicateKeyValuePairs(std::vector<block> &keys, std::vector<block> &values)
+{
+    assert(keys.size() == values.size());
+
+    std::vector<std::pair<block, block>> pairs;
+    pairs.reserve(keys.size());
+    for (size_t i = 0; i < keys.size(); ++i) {
+        pairs.emplace_back(keys[i], values[i]);
+    }
+
+    std::stable_sort(pairs.begin(), pairs.end(), [](const auto &lhs, const auto &rhs) {
+        return lhs.first < rhs.first;
+    });
+
+    size_t out = 0;
+    for (size_t i = 0; i < pairs.size();) {
+        size_t j = i + 1;
+        while (j < pairs.size() && pairs[j].first == pairs[i].first) {
+            ++j;
+        }
+
+        keys[out] = pairs[j - 1].first;
+        values[out] = pairs[j - 1].second;
+        ++out;
+        i = j;
+    }
+
+    keys.resize(out);
+    values.resize(out);
+}
+
+} // namespace
 
 //we add hash(ceil) in the end, as input for CuckooHash
 void ceil_vec(std::vector<u64> &input_set, std::vector<block> &output_set, u64 delta, u64 dimension){
@@ -140,7 +178,7 @@ std::vector<block> sender_spatial_hash_with_opprf(u32 numElements_m, u32 numElem
     //number of all prefixes  
     u32 opprf_input_size = 0;
 
-    std::vector<u64> Q_set(input_set);
+    const auto &Q_set = input_set;
     for (u32 i = 0; i < numBins; i++)
     {
         auto bin = cuckoo.mBins[i];
@@ -292,7 +330,7 @@ std::vector<block> receiver_spatial_hash_with_opprf(u32 numElements_m, u32 numEl
     //number of all prefixes  
     u64 opprf_real_key_size = 0;
  
-    std::vector<u64> W_set(input_set);
+    const auto &W_set = input_set;
     for (u64 i = 0; i < numBins; ++i)
     {
         auto bin = sIdx.mBins[i];
@@ -318,13 +356,13 @@ std::vector<block> receiver_spatial_hash_with_opprf(u32 numElements_m, u32 numEl
                 u32 prefix_size = current_prefixes.size();
                 block r_val = total_r[i * dimension + k];
 
+                std::vector<uint8_t> okvs_key_vec(key_byte_size);
                 for (u32 t = 0; t < prefix_size; ++t)
                 {
                     // for debug
                     if (opprf_real_key_size >= max_possible_size) {
                          throw std::runtime_error("OPPRF input buffer overflow! Increase estimation.");
                     }
-                    std::vector<uint8_t> okvs_key_vec(key_byte_size);
 
                     // Key = Neighbor || k || prefix || alpha
                     memcpy(okvs_key_vec.data(), &neighbor_val, sizeof(block));
@@ -351,23 +389,7 @@ std::vector<block> receiver_spatial_hash_with_opprf(u32 numElements_m, u32 numEl
     // coproto::sync_wait(chl.send(opprf_real_key_size));
     // coproto::sync_wait(chl.send(opprf_keys));
 
-    std::map<block, block> dedup_map;
-
-    for(size_t i = 0; i < opprf_real_key_size; ++i) {
-        dedup_map[opprf_keys[i]] = opprf_values[i];
-    }
-
-    opprf_keys.clear();
-    opprf_values.clear();
-    
-    opprf_keys.reserve(dedup_map.size());
-    opprf_values.reserve(dedup_map.size());
-
-    for(const auto& pair : dedup_map) {
-        opprf_keys.push_back(pair.first);
-        opprf_values.push_back(pair.second);
-    }
-
+    deduplicateKeyValuePairs(opprf_keys, opprf_values);
     opprf_real_key_size = opprf_keys.size();
 
     opprfSend(opprf_keys, opprf_values, chl);
@@ -437,7 +459,7 @@ std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElem
     std::vector<std::vector<block>> soprf_sum;
     soprf_sum.resize(numBins * dimension);
 
-    std::vector<u64> Q_set(input_set);
+    const auto &Q_set = input_set;
     for (u32 i = 0; i < numBins; i++)
     {
         auto bin = cuckoo.mBins[i];
@@ -644,7 +666,7 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
     //number of all prefixes  
     u64 soprf_real_key_size = 0;
  
-    std::vector<u64> W_set(input_set);
+    const auto &W_set = input_set;
     for (u64 i = 0; i < numBins; ++i)
     {
         auto bin = sIdx.mBins[i];
@@ -669,13 +691,13 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
 
                 u32 prefix_size = current_prefixes.size();
 
+                std::vector<uint8_t> okvs_key_vec(key_byte_size);
                 for (u32 t = 0; t < prefix_size; ++t)
                 {
                     // for debug
                     if (soprf_real_key_size >= max_possible_size) {
                          throw std::runtime_error("OPPRF input buffer overflow! Increase estimation.");
                     }
-                    std::vector<uint8_t> okvs_key_vec(key_byte_size);
 
                     // Key = Neighbor || k || prefix || alpha
                     memcpy(okvs_key_vec.data(), &neighbor_val, sizeof(block));
@@ -700,23 +722,7 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
 
 
     //reduce duplicate keys
-    std::map<block, block> dedup_map;
-
-    for(size_t i = 0; i < soprf_real_key_size; ++i) {
-        dedup_map[soprf_keys[i]] = soprf_values[i];
-    }
-
-    soprf_keys.clear();
-    soprf_values.clear();
-    
-    soprf_keys.reserve(dedup_map.size());
-    soprf_values.reserve(dedup_map.size());
-
-    for(const auto& pair : dedup_map) {
-        soprf_keys.push_back(pair.first);
-        soprf_values.push_back(pair.second);
-    }
-
+    deduplicateKeyValuePairs(soprf_keys, soprf_values);
     soprf_real_key_size = soprf_keys.size();
 
     u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;

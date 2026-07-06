@@ -4,9 +4,9 @@
 #include "common/global.h"
 
 
-void permuteU8(std::vector<u32> &pi, std::vector<u8> &data);
+void permuteU8(const std::vector<u32> &pi, std::vector<u8> &data);
 
-void permuteU64(std::vector<u32> &pi, std::vector<u64> &data);
+void permuteU64(const std::vector<u32> &pi, std::vector<u64> &data);
 
 class Shuffle2Party_u8{
 public:
@@ -40,4 +40,3 @@ public:
     std::vector<u8> ma, maprime, mb, mdelta;
     std::vector<u32> mPi;
 };
-

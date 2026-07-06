@@ -4,21 +4,21 @@
 using namespace coproto;
 
 
-void permuteU32(std::vector<u32> &pi, std::vector<u32> &data){
+void permuteU32(const std::vector<u32> &pi, std::vector<u32> &data){
     std::vector<u32> res(data.size());
     for (size_t i = 0; i < pi.size(); ++i){
         res[i] = data[pi[i]];
     }
-    data.assign(res.begin(), res.end());
+    data.swap(res);
 }
 
 
-void permute(std::vector<u32> &pi, std::vector<block> &data){
+void permute(const std::vector<u32> &pi, std::vector<block> &data){
     std::vector<block> res(data.size());
     for (size_t i = 0; i < pi.size(); ++i){
         res[i] = data[pi[i]];
     }
-    data.assign(res.begin(), res.end());
+    data.swap(res);
 }
 
 

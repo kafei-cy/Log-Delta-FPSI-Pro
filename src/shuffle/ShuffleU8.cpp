@@ -3,20 +3,20 @@
 
 using namespace coproto;
 
-void permuteU8(std::vector<u32> &pi, std::vector<u8> &data){
+void permuteU8(const std::vector<u32> &pi, std::vector<u8> &data){
     std::vector<u8> res(data.size());
     for (size_t i = 0; i < pi.size(); ++i){
         res[i] = data[pi[i]];
     }
-    data.assign(res.begin(), res.end());
+    data.swap(res);
 }
 
-void permuteU64(std::vector<u32> &pi, std::vector<u64> &data){
+void permuteU64(const std::vector<u32> &pi, std::vector<u64> &data){
     std::vector<u64> res(data.size());
     for (size_t i = 0; i < pi.size(); ++i){
         res[i] = data[pi[i]];
     }
-    data.assign(res.begin(), res.end());
+    data.swap(res);
 }
 
 void Shuffle2Party_u8::getShareCorrelation(std::string fileName){

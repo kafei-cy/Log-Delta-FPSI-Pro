@@ -3,9 +3,9 @@
 #include "common/define.h"
 #include "common/global.h"
 
-void permuteU32(std::vector<u32> &pi, std::vector<u32> &data);
+void permuteU32(const std::vector<u32> &pi, std::vector<u32> &data);
 
-void permute(std::vector<u32> &pi, std::vector<block> &data);
+void permute(const std::vector<u32> &pi, std::vector<block> &data);
 
 
 class Shuffle2Party{
@@ -39,5 +39,4 @@ public:
     std::vector<block> ma, maprime, mb, mdelta;
     std::vector<u32> mPi;
 };
-
 

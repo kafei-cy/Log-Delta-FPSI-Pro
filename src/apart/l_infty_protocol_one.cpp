@@ -80,8 +80,7 @@ void L_Infty_FPSI(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, 
             ps_output[i] = ps_output[i] & 1;
         }
         
-        std::vector<u32> mPi(numBins);
-        mPi = shuffleParty.mPi;
+        const auto &mPi = shuffleParty.mPi;
 
         std::vector<u8> after_Pi_vec(before_Pi_vec);
         permuteU8(mPi, after_Pi_vec);
