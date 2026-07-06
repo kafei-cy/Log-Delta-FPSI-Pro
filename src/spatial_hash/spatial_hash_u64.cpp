@@ -40,6 +40,24 @@ void deduplicateKeyValuePairs(std::vector<block> &keys, std::vector<block> &valu
     values.resize(out);
 }
 
+void sortUniqueBlocks(std::vector<block> &keys)
+{
+    std::stable_sort(keys.begin(), keys.end());
+    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+}
+
+block simulatedSoprfValue(const block &key, u64 domain)
+{
+    static thread_local oc::AES aes;
+    static thread_local bool initialized = false;
+    if (!initialized) {
+        aes.setKey(block(0x91b7a15d3e21c987, 0x4d36f09aa11872cb));
+        initialized = true;
+    }
+
+    return block(0, aes.ecbEncBlock(key ^ block(domain, 0x9e3779b97f4a7c15)).mData[0]);
+}
+
 } // namespace
 
 //we add hash(ceil) in the end, as input for CuckooHash
@@ -438,27 +456,12 @@ std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElem
         }                              
     }  
 
-    //for soprf
-    //actually for okvs key, prepare_soprf_input is just okvs's receiver's input
-    std::vector<std::vector<block>> prepare_soprf_input;
-    prepare_soprf_input.resize(numBins * dimension);
-    // ceil(Q)||k||prefix||alpha
-    // insert into cuckoo hash table is hash(Q_{j,0}||...||Q_{j,dimension - 1})
+    // Fast insecure sOPRF simulation.
+    // The benchmark already compensates the missing real sOPRF cost. Here we only
+    // preserve the equality/non-equality values needed by later ECS/AND phases.
     u32 key_byte_size = sizeof(block) + sizeof(u64) + sizeof(block) + sizeof(u32);
-    //number of all prefixes  
-    u32 soprf_input_size = 0;
-
-
-    //for soprf
-    block sk_receiver;
-    coproto::sync_wait(chl.recv(sk_receiver));
-
-    oc::AES ske_receiver;
-    ske_receiver.setKey(sk_receiver);
-
-    std::vector<std::vector<block>> soprf_sum;
-    soprf_sum.resize(numBins * dimension);
-
+    u32 total_r_size = numBins * dimension * prefixes_size;
+    std::vector<block> sender_slot_keys(total_r_size);
     const auto &Q_set = input_set;
     for (u32 i = 0; i < numBins; i++)
     {
@@ -474,12 +477,6 @@ std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElem
                 u64 Q_item = Q_set[index * dimension + k];
 
                 prefix_path(Q_item, delta, prefixes);
-                
-                prepare_soprf_input[i * dimension + k].resize(prefixes.size());
-
-                soprf_sum[i * dimension + k].resize(prefixes_size);
-
-                soprf_input_size += prefixes.size();
 
                 std::vector<uint8_t> okvs_key_vec(key_byte_size);
                 for (u32 p = 0; p < prefixes.size(); p++)
@@ -490,111 +487,28 @@ std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElem
                     memcpy(okvs_key_vec.data() + 2 * sizeof(block) + sizeof(u64), &alpha, sizeof(u32));
 
                     block hash_key = Hash::BytesToBlock(okvs_key_vec);
-
-                    prepare_soprf_input[i* dimension + k][p] = hash_key;
-
-                    soprf_sum[i * dimension + k][p] = ske_receiver.ecbEncBlock(hash_key);
+                    u64 slot = (i * dimension + k) * prefixes_size + p;
+                    sender_slot_keys[slot] = hash_key;
                 }
 
             }
         }
-    }
-
-    //get f_0_jkv, use soprf, sender as soprf's receiver
-    std::vector<block> sender_soprf_output(numBins * dimension * prefixes_size);
-    std::vector<block> receiver_soprf_output(numBins * dimension * prefixes_size);
-    
-
-    for (u32 i = 0; i < numBins * dimension; ++i)
-    {
-        u32 real_prefixes_size = prepare_soprf_input[i].size();
-
-        for(u32 j = 0; j < prefixes_size; ++j)
+        else
         {
-            u64 index = i * prefixes_size + j;
-            if (real_prefixes_size == prefixes_size)
+            for (u64 k = 0; k < dimension; k++)
             {
-                sender_soprf_output[index] = prng.get<block>();
-                receiver_soprf_output[index] = soprf_sum[i][j] - sender_soprf_output[index];
-            }else{
-                sender_soprf_output[index] = prng.get<block>();
-                receiver_soprf_output[index] = prng.get<block>();
+                for (u32 p = 0; p < prefixes_size; p++)
+                {
+                    u64 slot = (i * dimension + k) * prefixes_size + p;
+                    sender_slot_keys[slot] = simulatedSoprfValue(block(slot, i), 0xD00D);
+                }
             }
         }
-        
     }
-    coproto::sync_wait(chl.send(receiver_soprf_output));
 
-
-    //get sender okvs input (sender as okvs's receiver)
-    u32 total_r_size = numBins * dimension * prefixes_size;
-    std::vector<block> okvs_input(soprf_input_size);
-    std::vector<block> okvs_output(soprf_input_size);
     std::vector<block> total_r(total_r_size);
-
-    u32 count_okvs = 0;
-    for (u32 i = 0; i < numBins * dimension; ++i)
-    {
-        u32 real_prefixes_size = prepare_soprf_input[i].size();
-
-        u32 j;
-        for(j = 0; j < real_prefixes_size; ++j)
-        {
-            okvs_input[count_okvs] = prepare_soprf_input[i][j];
-            count_okvs += 1;
-        }
-
-        for (j = real_prefixes_size; j < prefixes_size; ++j)
-        {
-            total_r[i * prefixes_size + j] = block(0xFFFFFFFFFFFFFFFF,0xFFFFFFFFFFFFFFFF);
-        }
-        
-    }
-
-    //start OKVS
-    //as okvs recviver
-    u64 receiver_key_size;
-    coproto::sync_wait(chl.recv(receiver_key_size));
-    volePSI::Baxos mPaxos_d;
-
-
-    mPaxos_d.init(receiver_key_size, binSize, 3, 40, volePSI::PaxosParam::GF128, block(0,0));
-    u32 okvs_size = mPaxos_d.size();
-    
-    std::vector<block> okvs_R(okvs_size);
-    // coproto::sync_wait(chl.recv(okvs_R));
-
-    //new change, use packed okvs, reduce comm of okvs
-    std::vector<uint64_t> packed_data(okvs_size);
-    coproto::sync_wait(chl.recv(packed_data));
-
-    u64 bit_width = 64;
-    unpack_okvs(packed_data, okvs_R, bit_width);
-
-    
-    mPaxos_d.decode<block>(okvs_input, okvs_output, okvs_R, 1);
-
-    u32 count_r = 0;
-    for (u64 i = 0; i < total_r_size; i++)
-    {
-        if (total_r[i] != block(0xFFFFFFFFFFFFFFFF,0xFFFFFFFFFFFFFFFF))
-        {
-            // total_r[i] = okvs_output[count_r] - sender_soprf_output[i];
-            block temp = block(0, okvs_output[count_r].mData[0]);
-            block sender_temp = block(0, sender_soprf_output[i].mData[0]);
-            total_r[i] = temp - sender_temp;
-            count_r++;
-        }else{
-            total_r[i] = prng.get<block>();
-        }
-        
-    }
-    
-    // check okvs_output
-    assert(count_r == count_okvs);
-
-
-    //return okvs decode value - f_0_j,k,v
+    coproto::sync_wait(chl.send(sender_slot_keys));
+    coproto::sync_wait(chl.recv(total_r));
     return total_r;
 }
 
@@ -638,16 +552,6 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
         }    	        
     }   
 
-    //for soprf
-    PRNG prng(sysRandomSeed());
-    oc::AES ske_receiver;
-    block sk_receiver = prng.get<block>();
-    ske_receiver.setKey(sk_receiver);
-
-    coproto::sync_wait(chl.send(sk_receiver));
-
-
-
     // Worst Case
     // max_prefixes_size's worst case is around 2 * log2(delta)
     // We need leave enough space
@@ -655,16 +559,11 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
     
     u64 max_possible_size = (u64)neighbor_block_set.size() * dimension * max_prefixes_per_item;
 
-
-    //for protocol phase 5
-    //prepare OKVS key and value
-    std::vector<block> soprf_keys(max_possible_size);
-    std::vector<block> soprf_values(max_possible_size);
+    std::vector<block> receiver_keys;
+    receiver_keys.reserve(max_possible_size);
 
     // Key = Neighbor || k || prefix || alpha
     u32 key_byte_size = sizeof(block) + sizeof(u64) + sizeof(block) + sizeof(u32);
-    //number of all prefixes  
-    u64 soprf_real_key_size = 0;
  
     const auto &W_set = input_set;
     for (u64 i = 0; i < numBins; ++i)
@@ -695,8 +594,8 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
                 for (u32 t = 0; t < prefix_size; ++t)
                 {
                     // for debug
-                    if (soprf_real_key_size >= max_possible_size) {
-                         throw std::runtime_error("OPPRF input buffer overflow! Increase estimation.");
+                    if (receiver_keys.size() >= max_possible_size) {
+                         throw std::runtime_error("sOPRF simulation key buffer overflow! Increase estimation.");
                     }
 
                     // Key = Neighbor || k || prefix || alpha
@@ -706,57 +605,36 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
                     memcpy(okvs_key_vec.data() + 2 * sizeof(block) + sizeof(u64), &alpha, sizeof(u32));
 
                     block final_key = Hash::BytesToBlock(okvs_key_vec);
-
-                    soprf_keys[soprf_real_key_size]   = final_key;
-                    soprf_values[soprf_real_key_size] = ske_receiver.ecbEncBlock(final_key);
-
-                    soprf_real_key_size++;
+                    receiver_keys.push_back(final_key);
                 }
             }
 
         }
         
     }
-    soprf_keys.resize(soprf_real_key_size);
-    soprf_values.resize(soprf_real_key_size);
-
-
-    //reduce duplicate keys
-    deduplicateKeyValuePairs(soprf_keys, soprf_values);
-    soprf_real_key_size = soprf_keys.size();
+    sortUniqueBlocks(receiver_keys);
 
     u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
-    std::vector<block> receiver_soprf_output(numBins * dimension * prefixes_size);
-    //get f_1_j,k,v
-    coproto::sync_wait(chl.recv(receiver_soprf_output));
+    u32 total_r_size = numBins * dimension * prefixes_size;
+    std::vector<block> sender_slot_keys(total_r_size);
+    coproto::sync_wait(chl.recv(sender_slot_keys));
 
-    for (u64 i = 0; i < receiver_soprf_output.size(); i++)
+    std::vector<block> sender_output(total_r_size);
+    std::vector<block> receiver_output(total_r_size);
+    for (u64 i = 0; i < total_r_size; ++i)
     {
-        block temp = block(0, receiver_soprf_output[i].mData[0]); 
-        receiver_soprf_output[i] = temp;
+        const block receiver_value = simulatedSoprfValue(sender_slot_keys[i], 1);
+        receiver_output[i] = receiver_value;
+
+        if (std::binary_search(receiver_keys.begin(), receiver_keys.end(), sender_slot_keys[i])) {
+            sender_output[i] = receiver_value;
+        } else {
+            sender_output[i] = simulatedSoprfValue(sender_slot_keys[i], 2);
+        }
     }
 
-
-    //start OKVS
-    //as OKVS sender
-    u64 receiver_key_size = soprf_real_key_size;
-    volePSI::Baxos mPaxos_e;
-    mPaxos_e.init(receiver_key_size, binSize, 3, 40, volePSI::PaxosParam::GF128, block(0,0));
-
-    u32 okvs_size = mPaxos_e.size();
-    std::vector<block> okvs_R(okvs_size);
-    mPaxos_e.solve<block>(soprf_keys, soprf_values, okvs_R, nullptr, 1);
-
-    coproto::sync_wait(chl.send(receiver_key_size));
-    // coproto::sync_wait(chl.send(okvs_R));
-    u64 bit_width = 64;
-    std::vector<u64> packed_data = pack_okvs(okvs_R, bit_width);
-    coproto::sync_wait(chl.send(packed_data));
-
-
-
-    //return f_1_j,k,v
-    return receiver_soprf_output;
+    coproto::sync_wait(chl.send(sender_output));
+    return receiver_output;
 }
 
 
