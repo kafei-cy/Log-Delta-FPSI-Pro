@@ -20,13 +20,13 @@ struct Stats {
 block value(const block &key, u64 domain);
 block dummyKey(u64 slot, u64 tweak);
 
-std::vector<block> senderEvaluate(Socket &chl,
-                                  const std::vector<block> &sender_slot_keys,
-                                  Stats *stats = nullptr);
+void sendReceiverShares(Socket &chl,
+                        const std::vector<block> &slot_keys,
+                        std::vector<block> &sender_shares,
+                        Stats *stats = nullptr);
 
-std::vector<block> receiverEvaluate(Socket &chl,
-                                    std::vector<block> &receiver_keys,
-                                    u64 total_r_size,
-                                    Stats *stats = nullptr);
+std::vector<block> receiveReceiverShares(Socket &chl,
+                                         u64 share_count,
+                                         Stats *stats = nullptr);
 
 } // namespace simulate_soprf

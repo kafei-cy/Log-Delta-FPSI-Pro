@@ -1,11 +1,7 @@
 #include "soprf/simulate_soprf.h"
 
-#include <algorithm>
-
 namespace simulate_soprf {
 namespace {
-
-constexpr u64 kNonMatchDelta = 0x9e3779b97f4a7c15ULL;
 
 u64 mix64(u64 x)
 {
@@ -13,12 +9,6 @@ u64 mix64(u64 x)
     x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
     x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
     return x ^ (x >> 31);
-}
-
-void sortUnique(std::vector<block> &keys)
-{
-    std::stable_sort(keys.begin(), keys.end());
-    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
 }
 
 class ScopedStats {
@@ -83,45 +73,32 @@ block dummyKey(u64 slot, u64 tweak)
     return block(mix64(slot), mix64(slot ^ (tweak * 0xa0761d6478bd642fULL)));
 }
 
-std::vector<block> senderEvaluate(Socket &chl,
-                                  const std::vector<block> &sender_slot_keys,
-                                  Stats *stats)
+void sendReceiverShares(Socket &chl,
+                        const std::vector<block> &slot_keys,
+                        std::vector<block> &sender_shares,
+                        Stats *stats)
 {
     ScopedStats scoped(chl, stats);
 
-    std::vector<block> sender_output(sender_slot_keys.size());
-    coproto::sync_wait(chl.send(sender_slot_keys));
-    coproto::sync_wait(chl.recv(sender_output));
-    return sender_output;
-}
-
-std::vector<block> receiverEvaluate(Socket &chl,
-                                    std::vector<block> &receiver_keys,
-                                    u64 total_r_size,
-                                    Stats *stats)
-{
-    ScopedStats scoped(chl, stats);
-
-    sortUnique(receiver_keys);
-
-    std::vector<block> sender_slot_keys(total_r_size);
-    coproto::sync_wait(chl.recv(sender_slot_keys));
-
-    std::vector<block> sender_output(total_r_size);
-    std::vector<block> receiver_output(total_r_size);
-    for (u64 i = 0; i < total_r_size; ++i) {
-        block receiver_value = value(sender_slot_keys[i], 1);
-        receiver_output[i] = receiver_value;
-
-        if (std::binary_search(receiver_keys.begin(), receiver_keys.end(), sender_slot_keys[i])) {
-            sender_output[i] = receiver_value;
-        } else {
-            sender_output[i] = receiver_value ^ block(0, kNonMatchDelta);
-        }
+    sender_shares.resize(slot_keys.size());
+    std::vector<block> receiver_shares(slot_keys.size());
+    for (u64 i = 0; i < slot_keys.size(); ++i) {
+        sender_shares[i] = value(slot_keys[i], 2);
+        receiver_shares[i] = value(slot_keys[i], 1) - sender_shares[i];
     }
 
-    coproto::sync_wait(chl.send(sender_output));
-    return receiver_output;
+    coproto::sync_wait(chl.send(receiver_shares));
+}
+
+std::vector<block> receiveReceiverShares(Socket &chl,
+                                         u64 share_count,
+                                         Stats *stats)
+{
+    ScopedStats scoped(chl, stats);
+
+    std::vector<block> receiver_shares(share_count);
+    coproto::sync_wait(chl.recv(receiver_shares));
+    return receiver_shares;
 }
 
 } // namespace simulate_soprf
