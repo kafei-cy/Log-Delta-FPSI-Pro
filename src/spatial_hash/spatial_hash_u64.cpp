@@ -188,20 +188,23 @@ std::vector<block> sender_spatial_hash_with_opprf(u32 numElements_m, u32 numElem
     }  
 
     //for opprf
-    std::vector<std::vector<block>> prepare_opprf_input;
-    prepare_opprf_input.resize(numBins * dimension);
     // ceil(Q)||k||prefix||alpha
     // insert into cuckoo hash table is hash(Q_{j,0}||...||Q_{j,dimension - 1})
     u32 key_byte_size = sizeof(block) + sizeof(u64) + sizeof(block) + sizeof(u32);
-    //number of all prefixes  
-    u32 opprf_input_size = 0;
+    u32 total_r_size = numBins * dimension * prefixes_size;
+    std::vector<block> total_r(total_r_size);
+    prng.get(total_r.data(), total_r.size());
+    std::vector<block> opprf_input;
+    std::vector<u64> opprf_output_slots;
+    opprf_input.reserve(total_r_size);
+    opprf_output_slots.reserve(total_r_size);
 
     const auto &Q_set = input_set;
+    std::vector<block> prefixes;
     for (u32 i = 0; i < numBins; i++)
     {
         auto bin = cuckoo.mBins[i];
         u64 index = cuckoo_item_index[i];
-        std::vector<block> prefixes;
         if ( index != empty_bin_tip )
         {
             auto alpha = bin.hashIdx();
@@ -209,14 +212,8 @@ std::vector<block> sender_spatial_hash_with_opprf(u32 numElements_m, u32 numElem
             for (u64 k = 0; k < dimension; k++)
             {
                 u64 Q_item = Q_set[index * dimension + k];
-
-
-
+                prefixes.clear();
                 prefix_path(Q_item, delta, prefixes);
-                
-                prepare_opprf_input[i * dimension + k].resize(prefixes.size());
-
-                opprf_input_size += prefixes.size();
 
                 std::vector<uint8_t> okvs_key_vec(key_byte_size);
                 for (u32 p = 0; p < prefixes.size(); p++)
@@ -228,7 +225,8 @@ std::vector<block> sender_spatial_hash_with_opprf(u32 numElements_m, u32 numElem
 
                     block hash_key = Hash::BytesToBlock(okvs_key_vec);
 
-                    prepare_opprf_input[i* dimension + k][p] = hash_key;
+                    opprf_input.push_back(hash_key);
+                    opprf_output_slots.push_back((i * dimension + k) * prefixes_size + p);
 
                 }
 
@@ -236,50 +234,14 @@ std::vector<block> sender_spatial_hash_with_opprf(u32 numElements_m, u32 numElem
         }
     }
 
-    //numBins * dimension * prefixes_size
-    //if empty, fill with BlockAllOne 
-    //r_u_k_v for Sender
-    u32 total_r_size = numBins * dimension * prefixes_size;
-    std::vector<block> total_r(total_r_size);
-    std::vector<block> opprf_input(opprf_input_size);
-    std::vector<block> opprf_output(opprf_input_size);
-
-    u32 count_opprf = 0;
-    for (u32 i = 0; i < numBins * dimension; ++i)
-    {
-        u32 real_prefixes_size = prepare_opprf_input[i].size();
-
-        u32 j;
-        for(j = 0; j < real_prefixes_size; ++j)
-        {
-            opprf_input[count_opprf] = prepare_opprf_input[i][j];
-            count_opprf += 1;
-        }
-
-        for (j = real_prefixes_size; j < prefixes_size; ++j)
-        {
-            total_r[i * prefixes_size + j] = block(0xFFFFFFFFFFFFFFFF,0xFFFFFFFFFFFFFFFF);
-        }
-        
-    }
-
+    std::vector<block> opprf_output(opprf_input.size());
     opprfRecv(opprf_input, chl, opprf_output);
 
-    u32 count_r = 0;
-    for (u32 i = 0; i < total_r_size; ++i)
+    assert(opprf_output.size() == opprf_output_slots.size());
+    for (u64 i = 0; i < opprf_output.size(); ++i)
     {
-        if (total_r[i] != block(0xFFFFFFFFFFFFFFFF,0xFFFFFFFFFFFFFFFF))
-        {
-            total_r[i] = opprf_output[count_r];
-            count_r += 1;
-        }else{
-            total_r[i] = prng.get<block>();
-        }
-        
+        total_r[opprf_output_slots[i]] = opprf_output[i];
     }
-
-    // check opprf_output
-    assert(count_r == count_opprf);
 
     return total_r;
 }
