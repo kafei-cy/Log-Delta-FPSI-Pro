@@ -2,7 +2,7 @@
 
 using namespace oc;
 
-void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output)
+void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, simulate_soprf::Stats *soprf_stats)
 {
     PRNG prng(sysRandomSeed());
     u32 numBins;
@@ -22,7 +22,7 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         std::vector<block> sender_rukv;
         //do spatial hash and generate Sender's input for opprf (Sender as the receiver in opprf)
         // protocol phase 1 - 6
-        sender_rukv = sender_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index);
+        sender_rukv = sender_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index, soprf_stats);
 
 
         //for protocol phase 7
@@ -84,7 +84,7 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         std::vector<block> receiver_rukv;
         //do spatial hash and generate Receiver's input for opprf (Receiver as the Sender in opprf)
         // protocol phase 1 - 6 
-        receiver_rukv = receiver_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index);
+        receiver_rukv = receiver_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, soprf_stats);
         
         //for protocol phase 7
         //prepare for ECSS

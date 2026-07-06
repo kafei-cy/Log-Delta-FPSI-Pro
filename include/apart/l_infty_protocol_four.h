@@ -12,7 +12,8 @@
 #include "ot/simple_silent_ot.h"
 #include "peqt/peqt.h"
 #include "peqt/ddh_peqt.h"
+#include "soprf/simulate_soprf.h"
 
 
 //use sOPRF + ECSS
-void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output);
+void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, simulate_soprf::Stats *soprf_stats = nullptr);

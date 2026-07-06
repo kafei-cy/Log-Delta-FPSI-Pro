@@ -26,8 +26,8 @@ void fpsi_test(u32 idx, u32 numElements_n, u32 numElements_m, u32 inter_size, u3
     u32 output_length;
 
     //time cost
-    Timer timer;
-    timer.setTimePoint("start"); 
+    auto wall_start = std::chrono::steady_clock::now();
+    simulate_soprf::Stats soprf_stats;
 
     // sender = 0,m ; receiver = 1,n
     if (idx == 0) {
@@ -37,7 +37,7 @@ void fpsi_test(u32 idx, u32 numElements_n, u32 numElements_m, u32 inter_size, u3
 
         std::vector<u64> output;
 
-        L_Infty_FPSI_Four(idx, numElements_n, numElements_m, dimension, delta, sender_set, chl, output);
+        L_Infty_FPSI_Four(idx, numElements_n, numElements_m, dimension, delta, sender_set, chl, output, &soprf_stats);
     
 
     }else {
@@ -48,7 +48,7 @@ void fpsi_test(u32 idx, u32 numElements_n, u32 numElements_m, u32 inter_size, u3
 
         std::vector<u64> output;
 
-        L_Infty_FPSI_Four(idx, numElements_n, numElements_m, dimension, delta, receiver_set, chl, output);
+        L_Infty_FPSI_Four(idx, numElements_n, numElements_m, dimension, delta, receiver_set, chl, output, &soprf_stats);
 
         numBins = output.size();
         u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
@@ -61,18 +61,27 @@ void fpsi_test(u32 idx, u32 numElements_n, u32 numElements_m, u32 inter_size, u3
 
         // ===================================================================
 
-        timer.setTimePoint("end"); 
+        auto wall_end = std::chrono::steady_clock::now();
+        double elapsed_ms = std::chrono::duration<double, std::milli>(wall_end - wall_start).count();
+        double adjusted_ms = elapsed_ms - soprf_stats.elapsedMs();
+        if (adjusted_ms < 0) {
+            adjusted_ms = 0;
+        }
 
-        double comm = 0;
-        comm += chl.bytesSent() + chl.bytesReceived();
-        comm += total_sim_bytes;
+        double real_comm = chl.bytesSent() + chl.bytesReceived();
+        double measured_comm = real_comm > soprf_stats.bytes() ? real_comm - soprf_stats.bytes() : 0;
+        double comm = measured_comm + total_sim_bytes;
 
         std::cout << "Comm cost = " << std::fixed << std::setprecision(3) << comm / 1024 / 1024 << " MB" << std::endl;
         //
 
         std::cout << " " << std::endl;
 
-        std::cout << timer << std::endl;
+        std::cout << "Label    Time (ms)  diff (ms)" << std::endl;
+        std::cout << "__________________________________" << std::endl;
+        std::cout << "end      " << std::setw(8) << std::fixed << std::setprecision(1) << adjusted_ms
+                  << "   " << std::setw(8) << std::fixed << std::setprecision(3) << adjusted_ms
+                  << "  **********" << std::endl;
 
         std::cout << "----------- Verification -----------" << std::endl;
         

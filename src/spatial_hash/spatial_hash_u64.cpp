@@ -40,24 +40,6 @@ void deduplicateKeyValuePairs(std::vector<block> &keys, std::vector<block> &valu
     values.resize(out);
 }
 
-void sortUniqueBlocks(std::vector<block> &keys)
-{
-    std::stable_sort(keys.begin(), keys.end());
-    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-}
-
-block simulatedSoprfValue(const block &key, u64 domain)
-{
-    static thread_local oc::AES aes;
-    static thread_local bool initialized = false;
-    if (!initialized) {
-        aes.setKey(block(0x91b7a15d3e21c987, 0x4d36f09aa11872cb));
-        initialized = true;
-    }
-
-    return block(0, aes.ecbEncBlock(key ^ block(domain, 0x9e3779b97f4a7c15)).mData[0]);
-}
-
 } // namespace
 
 //we add hash(ceil) in the end, as input for CuckooHash
@@ -381,7 +363,7 @@ std::vector<block> receiver_spatial_hash_with_opprf(u32 numElements_m, u32 numEl
  * @param[cuckoo_item_index]: for every elements in bins, remember it's original number in input set
  * @note create for NewNewFPSI
  */
-std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index){
+std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, simulate_soprf::Stats *soprf_stats){
 
     assert(numElements_m * dimension  == input_set.size());
 
@@ -459,23 +441,20 @@ std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElem
                 for (u32 p = 0; p < prefixes_size; p++)
                 {
                     u64 slot = (i * dimension + k) * prefixes_size + p;
-                    sender_slot_keys[slot] = simulatedSoprfValue(block(slot, i), 0xD00D);
+                    sender_slot_keys[slot] = simulate_soprf::dummyKey(slot, i);
                 }
             }
         }
     }
 
-    std::vector<block> total_r(total_r_size);
-    coproto::sync_wait(chl.send(sender_slot_keys));
-    coproto::sync_wait(chl.recv(total_r));
-    return total_r;
+    return simulate_soprf::senderEvaluate(chl, sender_slot_keys, soprf_stats);
 }
 
 /**
  * @param[simple_item_index]: for every elements in bins, remember it's original number in input set
  * @note create for NewNewFPSI
  */
-std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index){
+std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, simulate_soprf::Stats *soprf_stats){
 
     assert(numElements_n * dimension  == input_set.size());
     //get numBins
@@ -569,29 +548,9 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
         }
         
     }
-    sortUniqueBlocks(receiver_keys);
-
     u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
     u32 total_r_size = numBins * dimension * prefixes_size;
-    std::vector<block> sender_slot_keys(total_r_size);
-    coproto::sync_wait(chl.recv(sender_slot_keys));
-
-    std::vector<block> sender_output(total_r_size);
-    std::vector<block> receiver_output(total_r_size);
-    for (u64 i = 0; i < total_r_size; ++i)
-    {
-        const block receiver_value = simulatedSoprfValue(sender_slot_keys[i], 1);
-        receiver_output[i] = receiver_value;
-
-        if (std::binary_search(receiver_keys.begin(), receiver_keys.end(), sender_slot_keys[i])) {
-            sender_output[i] = receiver_value;
-        } else {
-            sender_output[i] = simulatedSoprfValue(sender_slot_keys[i], 2);
-        }
-    }
-
-    coproto::sync_wait(chl.send(sender_output));
-    return receiver_output;
+    return simulate_soprf::receiverEvaluate(chl, receiver_keys, total_r_size, soprf_stats);
 }
 
 

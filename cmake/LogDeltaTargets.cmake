@@ -15,6 +15,7 @@ set(LOG_DELTA_COMPONENT_SOURCES
     src/shuffle/ShuffleU8.cpp
     src/shuffle/Shuffle_block.cpp
     src/shuffle/separate_shuffle.cpp
+    src/soprf/simulate_soprf.cpp
     src/spatial_hash/spatial_hash_u64.cpp
     src/x25519_hash/curve25519.cpp
 )
