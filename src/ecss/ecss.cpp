@@ -6,47 +6,37 @@ namespace cp = coproto;
 u64 max_dimension = 10;
 u64 max_numBin_size = 356; 
 
-std::vector<u64> batchShareTrans(const BitVector& input_set, u64 prefixes_size) {
-    u64 total_bits = input_set.size();
-    
-    // if (total_bits % prefixes_size != 0) {
-    //     cerr << "Error: Total input size (" << total_bits 
-    //          << ") is not a multiple of group length prefixes_size (" << prefixes_size << ")." << endl;
-    //     return {};
-    // }
+namespace {
 
-    u64 num_groups = total_bits / prefixes_size; 
-    u64 eta = (u64)std::ceil(std::log2(prefixes_size));
-
-    std::vector<u64> results(num_groups, 0);
+void computeGroupXorAndShareTrans(const BitVector &input_set, u64 prefixes_size, BitVector &xor_bit, std::vector<u64> &share_trans_output)
+{
+    const u64 num_groups = input_set.size() / prefixes_size;
+    xor_bit.resize(num_groups);
+    share_trans_output.assign(num_groups, 0);
 
     for (u64 g = 0; g < num_groups; ++g) {
-        
-        u64 base_offset = g * prefixes_size; 
-        u64 coordinate = 0;     
+        const u64 base_offset = g * prefixes_size;
+        u8 parity = 0;
+        u64 coordinate = 0;
 
-        for (u64 alpha = 0; alpha < eta; ++alpha) {
-            u8 sum = 0;
-
-            u64 step = 1ULL << (alpha + 1);
-            u64 block_len = 1ULL << alpha;
-
-            for (u64 i = block_len; i < prefixes_size; i += step) {
-                for (u64 j = 0; j < block_len && (i + j) < prefixes_size; ++j) {
-                    if (input_set[base_offset + i + j]) {
-                        sum ^= 1;
-                    }
-                }
-            }
-
-            if (sum) {
-                coordinate |= (1ULL << alpha);
+        for (u64 j = 0; j < prefixes_size; ++j) {
+            if (input_set[base_offset + j]) {
+                parity ^= 1;
+                coordinate ^= j;
             }
         }
 
-        results[g] = coordinate;
+        xor_bit[g] = parity;
+        share_trans_output[g] = coordinate;
     }
+}
 
+} // namespace
+
+std::vector<u64> batchShareTrans(const BitVector& input_set, u64 prefixes_size) {
+    BitVector xor_bit;
+    std::vector<u64> results;
+    computeGroupXorAndShareTrans(input_set, prefixes_size, xor_bit, results);
     return results;
 }
 
@@ -103,20 +93,9 @@ void sender_ecs(std::vector<block> &sender_input, u32 numBins, u32 delta, u32 di
     //optimization phase 4
     //replace OR phase with (do xor per l bit)
     u64 num_or = numElements/prefixes_size;
-    BitVector xor_bit(num_or);
-    for (u64 i = 0; i < num_or; i++)
-    {
-        for (u64 j = 0; j < prefixes_size; j++)
-        {
-            u64 index = i *prefixes_size + j;
-            xor_bit[i] ^= ssPEQT_output[index];
-        }
-        
-    }
-    
-    //for ecs phase 5
-    //we need ShareTrans function
-    std::vector<u64> share_trans_output = batchShareTrans(ssPEQT_output, prefixes_size);
+    BitVector xor_bit;
+    std::vector<u64> share_trans_output;
+    computeGroupXorAndShareTrans(ssPEQT_output, prefixes_size, xor_bit, share_trans_output);
     //for ecs phase 6,7
     //use TwoChooseOne OT, we use silent OT from libOTe
     u64 numOTs = num_or;
@@ -230,20 +209,9 @@ void receiver_ecs(std::vector<block> &receiver_input, u32 numBins, u32 delta, u3
     //optimization phase 4
     //replace OR phase with (do xor per l bit)
     u64 num_or = numElements/prefixes_size;
-    BitVector xor_bit(num_or);
-    for (u64 i = 0; i < num_or; i++)
-    {
-        for (u64 j = 0; j < prefixes_size; j++)
-        {
-            u64 index = i *prefixes_size + j;
-            xor_bit[i] ^= ssPEQT_output[index];
-        }
-        
-    }
-
-    //for ecs phase 5
-    //we need ShareTrans function
-    std::vector<u64> share_trans_output = batchShareTrans(ssPEQT_output, prefixes_size);
+    BitVector xor_bit;
+    std::vector<u64> share_trans_output;
+    computeGroupXorAndShareTrans(ssPEQT_output, prefixes_size, xor_bit, share_trans_output);
 
 
     //for ecs phase 6,7
@@ -336,20 +304,9 @@ void sender_ecss(std::vector<block> &sender_input, u32 numBins, u32 delta, u32 d
     //optimization phase 4
     //replace OR phase with (do xor per l bit)
     u64 num_or = numElements/prefixes_size;
-    BitVector xor_bit(num_or);
-    for (u64 i = 0; i < num_or; i++)
-    {
-        for (u64 j = 0; j < prefixes_size; j++)
-        {
-            u64 index = i *prefixes_size + j;
-            xor_bit[i] ^= ssPEQT_output[index];
-        }
-        
-    }
-    
-    //for ecss phase 5
-    //we need ShareTrans function
-    std::vector<u64> share_trans_output = batchShareTrans(ssPEQT_output, prefixes_size);
+    BitVector xor_bit;
+    std::vector<u64> share_trans_output;
+    computeGroupXorAndShareTrans(ssPEQT_output, prefixes_size, xor_bit, share_trans_output);
     //for ecss phase 6,7
     //use TwoChooseOne OT, we use silent OT from libOTe
     u64 numOTs = num_or;
@@ -461,20 +418,9 @@ void receiver_ecss(std::vector<block> &receiver_input, u32 numBins, u32 delta, u
     //optimization phase 4
     //replace OR phase with (do xor per l bit)
     u64 num_or = numElements/prefixes_size;
-    BitVector xor_bit(num_or);
-    for (u64 i = 0; i < num_or; i++)
-    {
-        for (u64 j = 0; j < prefixes_size; j++)
-        {
-            u64 index = i *prefixes_size + j;
-            xor_bit[i] ^= ssPEQT_output[index];
-        }
-        
-    }
-
-    //for ecss phase 5
-    //we need ShareTrans function
-    std::vector<u64> share_trans_output = batchShareTrans(ssPEQT_output, prefixes_size);
+    BitVector xor_bit;
+    std::vector<u64> share_trans_output;
+    computeGroupXorAndShareTrans(ssPEQT_output, prefixes_size, xor_bit, share_trans_output);
 
 
     //for ecss phase 6,7
