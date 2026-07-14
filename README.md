@@ -125,9 +125,8 @@ Make the shell executable once:
 chmod +x autoTestShell/run_separate_suite.sh autoTestShell/run_apart_suite.sh
 ```
 
-See `docs/protocol_tests.md` for protocol ids, input modes, and recommended regression commands.
 
-#### Run the full separate sweep
+#### Run the full separate test
 
 Default parameter:
 
@@ -144,14 +143,14 @@ Default parameter:
 ./autoTestShell/run_separate_suite.sh
 ```
 
-#### Run the full apart sweep
+#### Run the full apart test
 
 ```bash
 #in Log-Delta-FPSI
 ./autoTestShell/run_apart_suite.sh
 ```
 
-#### Run a smaller sweep
+#### Run a smaller test
 
 ```bash
 ./autoTestShell/run_separate_suite.sh \
