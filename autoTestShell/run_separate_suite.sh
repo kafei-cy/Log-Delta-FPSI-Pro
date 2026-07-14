@@ -341,7 +341,7 @@ for mm in "${MM_LIST[@]}"; do
 
       for p_norm in "${P_LIST[@]}"; do
         if [[ "${PROTO}" -eq 0 ]]; then
-          LP_PROTO_LIST=(2 1 3)
+          LP_PROTO_LIST=(1 2 3)
         else
           LP_PROTO_LIST=("${PROTO}")
         fi

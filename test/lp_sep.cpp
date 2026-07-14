@@ -387,8 +387,8 @@ void accumulateResult(RunResult &total, const RunResult &value)
 const std::vector<ProtocolCase> &protocolCases()
 {
     static const std::vector<ProtocolCase> cases = {
-        {2, "lp_sep_opprf_ecips_ps_ifmat", L_P_FPSI_separate_two, false},
-        {1, "lp_sep_opprf_ecips_ssifmat_ps", L_P_FPSI_separate, false},
+        {1, "lp_sep_opprf_ecips_ps_ifmat", L_P_FPSI_separate_two, false},
+        {2, "lp_sep_opprf_ecips_ssifmat_ps", L_P_FPSI_separate, false},
         {3, "lp_sep_soprf_ecips", L_P_FPSI_separate_three, true},
     };
     return cases;
