@@ -1,10 +1,15 @@
 #include "apart/l_infty_protocol_two.h"
+#include "apart/l_infty_protocol_profile.h"
+#include "apart/l_infty_protocol_utils.h"
 
 using namespace oc;
+namespace li_detail = log_delta::apart_l_infty;
+namespace li_profile = log_delta::apart_l_infty::profile;
 
 
 void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output)
 {
+    li_profile::PhaseTrace trace("li_apart_opprf_ecs_ps_peqt", idx);
     PRNG prng(sysRandomSeed());
     u32 numBins;
     u32 max_bin_size;
@@ -23,20 +28,18 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
         std::vector<block> sender_rukv;
         //do spatial hash and generate Sender's input for opprf (Sender as the receiver in opprf)
         // protocol phase 1 - 5 
-        sender_rukv = sender_spatial_hash_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index);
+        sender_rukv = sender_spatial_hash_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index, true);
+        trace.mark("spatial_hash_opprf");
 
         u32 numBins = cuckoo_item_index.size();
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
-        std::vector<block> ecs_input(numBins * dimension * prefixes_size);
-
-        for (u64 i = 0; i < ecs_input.size(); i++)
-        {
-            ecs_input[i] = block(sender_rukv[i].mData[0], sender_rukv[i].mData[0]);
-        }
+        std::vector<block> ecs_input;
+        li_detail::fillSenderEcsInput(sender_rukv, ecs_input);
+        trace.mark("ecs_input");
 
         //sender act as ECS's receiver
         std::vector<u64> Rand_Su(numBins);
         receiver_ecs(ecs_input, numBins, delta, dimension, chl, Rand_Su);
+        trace.mark("ecs");
 
         //protocol phase 7
         //first PS
@@ -46,6 +49,7 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
         coproto::sync_wait(shuffleParty.run(chl, ps_output));
 
         const auto &mPi = shuffleParty.mPi;
+        trace.mark("shuffle_ps");
 
         //protocol phase 8
         //use PEQT from oprf
@@ -54,27 +58,17 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
         std::vector<block> sender_peqt_input(numBins);
         for (u64 i = 0; i < numBins; i++)
         {
-            block temp = block(0, Rand_Pi_Su[i]);
-            sender_peqt_input[i] = temp - ps_output[i];
+            sender_peqt_input[i] = block(0, Rand_Pi_Su[i]) - ps_output[i];
         }
+        trace.mark("peqt_input");
         
         //peqt from oprf
         runPeqtSender(numBins, chl, sender_peqt_input);
-
-        //peqt from ddh
-        // runDdhPeqtSender(numBins, chl, sender_peqt_input);
+        trace.mark("peqt");
 
         //get Q*
-        std::vector<u64> Q_star(numBins); 
-        u64 empty_bin_tip = 0xFFFFFFFFFFFFFFFF;
-        
-        for(u64 i = 0; i < numBins; ++i) {
-            u64 raw_idx = cuckoo_item_index[i];
-            
-            if(raw_idx != empty_bin_tip) { 
-                Q_star[i] = input[raw_idx * dimension]; 
-            }
-        }
+        std::vector<u64> Q_star;
+        li_detail::fillQStar(cuckoo_item_index, input, dimension, Q_star);
 
 
         std::vector<u64> after_Pi_Q(Q_star);
@@ -82,16 +76,15 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
         permuteU64(mPi, after_Pi_Q);
 
         //for protocol phase 9,10
-        std::vector<block> m0_vec(numBins);
-        std::vector<block> m1_vec(numBins);
-        for (u64 i = 0; i < numBins; i++)
-        {
-                m0_vec[i] = BLOCK_ABORT;
-                m1_vec[i] = block(0, after_Pi_Q[i]);
-        }
+        std::vector<block> m0_vec;
+        std::vector<block> m1_vec;
+        li_detail::fillDirectFinalOtMessages(after_Pi_Q, BLOCK_ABORT, m0_vec, m1_vec);
+        trace.mark("final_ot_input");
 
         u64 numOTs = numBins;
         runSilentOTSender(numOTs, chl, m0_vec, m1_vec);
+        trace.mark("final_ot");
+        trace.print();
         
     }
     else if(idx == 1)
@@ -100,11 +93,12 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
         std::vector<block> receiver_rukv;
         //do spatial hash and generate Receiver's input for opprf (Receiver as the Sender in opprf)
         // protocol phase 1 - 5 
-        receiver_rukv = receiver_spatial_hash_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index);
+        receiver_rukv = receiver_spatial_hash_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, true, false);
+        trace.mark("spatial_hash_opprf");
         
         //prepare for ECS
         //compute Rand_Ru
-        u32 numBins = simple_item_index.size();
+        u32 numBins = static_cast<u32>(receiver_rukv.size() / dimension);
         std::vector<block> Rand_Ru(numBins);
 
         // Protocol Step 3: Rand_u = Sum_{k} (r_{u,k})
@@ -123,23 +117,13 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
 
         //receiver act as ECS's sender
         //get input
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
-        std::vector<block> ecs_input(numBins * dimension * prefixes_size);
-        for (u64 i = 0; i < numBins; i++)
-        {
-            for (u64 k = 0; k < dimension; k++)
-            {
-                u64 value = receiver_rukv[i * dimension + k].mData[0];
-                for (u64  v= 0; v < prefixes_size; v++)
-                {
-                    u64 index = i * dimension * prefixes_size + k * prefixes_size + v;
-                    ecs_input[index] = block(0, value); 
-                }
-            }
-            
-        }
+        u32 prefixes_size = li_detail::prefixSizeSparse(delta);
+        std::vector<block> ecs_input;
+        li_detail::fillReceiverEcsInput(receiver_rukv, numBins, dimension, prefixes_size, ecs_input);
+        trace.mark("ecs_input");
         
         sender_ecs(ecs_input, numBins, delta, dimension, chl);
+        trace.mark("ecs");
 
         //protocol phase 7
         //first PS
@@ -147,38 +131,34 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
         shuffleParty.getShareCorrelation();
 
         std::vector<block> ps_input(numBins);
-
         for (u64 i = 0; i < numBins; i++)
         {
-            u64 temp = Rand_Ru[i].mData[0];
-            ps_input[i] = block(0, temp);
+            ps_input[i] = block(0, Rand_Ru[i].mData[0]);
         }
         
 
         std::vector<block> ps_output(ps_input);
         coproto::sync_wait(shuffleParty.run(chl, ps_output)); 
+        trace.mark("shuffle_ps");
 
 
         //protocol phase 8
         //use PEQT from oprf
         std::vector<block> receiver_peqt_input(ps_output);
         BitVector real_choice_bit(numBins);
+        trace.mark("peqt_input");
 
         //PEQT from oprf
         runPeqtReceiver(numBins, chl, receiver_peqt_input, real_choice_bit);
-
-        //PEQT from DDH
-        // runDdhPeqtReceiver(numBins, chl, receiver_peqt_input, real_choice_bit);
+        trace.mark("peqt");
 
         //for protocol phase 10
         u64 numOTs = numBins;
-        output.resize(numOTs);
         std::vector<block> output_block(numOTs);
         runSilentOTReceiver(numOTs, chl, real_choice_bit, output_block);
-        for (u64 i = 0; i < numOTs; i++)
-        {
-            output[i] = output_block[i].mData[0];
-        }
+        li_detail::copyBlockLow64ToOutput(output_block, output);
+        trace.mark("final_ot");
+        trace.print();
         
         
     }

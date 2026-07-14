@@ -11,7 +11,6 @@
 #include "shuffle/ShuffleU8.h"
 #include "ot/simple_silent_ot.h"
 #include "peqt/peqt.h"
-#include "peqt/ddh_peqt.h"
 #include "secure_and/secure_and.h"
 #include "soprf/simulate_soprf.h"
 

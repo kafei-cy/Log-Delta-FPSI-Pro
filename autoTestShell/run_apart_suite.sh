@@ -1,0 +1,335 @@
+#!/usr/bin/env bash
+
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+BUILD_DIR="${PROJECT_DIR}/build"
+LOG_DIR=""
+LOG_FILE=""
+SUMMARY_FILE=""
+
+MM_LIST_RAW="8,12,16"
+D_LIST_RAW="2,3,4,6,8,10"
+DELTA_LIST_RAW="16,32,64,128,256"
+P_LIST_RAW="1,2"
+INTERSECTION=32
+INPUT_MODE="fuzzy"
+PROTO=0
+REPS=1
+WARMUP=0
+PROFILE=0
+NO_CHECK=0
+
+usage() {
+  cat <<'EOF'
+Usage:
+  run_apart_suite.sh [options]
+
+Default sweep:
+  mm = 8,12,16
+  d = 2,3,4,6,8,10
+  delta = 16,32,64,128,256
+  p = 1,2 for Lp
+
+Options:
+  --build-dir PATH        Build directory, default: ../build
+  --log-dir PATH          Log directory, default: <build-dir>/logs
+  --log-file PATH         Combined log path
+  --summary-file PATH     TSV summary path
+  --mm-list LIST          mm list, comma or space separated
+  --nn-list LIST          Alias for --mm-list
+  --mm VALUE              Single mm value
+  --nn VALUE              Alias for --mm
+  --d-list LIST           Dimension list, comma or space separated
+  --d VALUE               Single dimension value
+  --delta-list LIST       Delta list, comma or space separated
+  --delta VALUE           Single delta value
+  --p-list LIST           p list for Lp, comma or space separated
+  --p VALUE               Single p value
+  --s VALUE               Planted intersection size, default: 32
+  --input MODE            exact, fuzzy, boundary, mixed; default: fuzzy
+  --proto VALUE           Protocol selector passed to li_apart/lp_apart, default: 0
+  --reps VALUE            Repeat count passed to executables, default: 1
+  --warmup VALUE          Warmup count passed to executables, default: 0
+  --profile               Pass -profile and keep profile output in the log
+  --nc                    Disable correctness check in executables
+  -h, --help              Show this help
+EOF
+}
+
+require_arg() {
+  local flag="$1"
+  local count="$2"
+  [[ "${count}" -ge 2 ]] || {
+    echo "Missing value for ${flag}" >&2
+    exit 1
+  }
+}
+
+normalize_path() {
+  local path="$1"
+  if [[ "${path}" = /* ]]; then
+    printf '%s\n' "${path}"
+  else
+    printf '%s/%s\n' "${PWD}" "${path}"
+  fi
+}
+
+parse_list() {
+  local raw="$1"
+  local -n out_ref="$2"
+  raw="${raw//,/ }"
+  read -r -a out_ref <<< "${raw}"
+}
+
+log_line() {
+  printf '%s\n' "$*" | tee -a "${LOG_FILE}"
+}
+
+append_summary_rows() {
+  local executable="$1"
+  local metric="$2"
+  local mm="$3"
+  local dimension="$4"
+  local delta="$5"
+  local p_norm="$6"
+  local cmd_status="$7"
+  local output="$8"
+  local found=0
+
+  while IFS= read -r line; do
+    if [[ "${line}" =~ ^(li_apart_[^[:space:]]+|lp_apart_[^[:space:]]+)[[:space:]]+time_ms=([0-9.]+)[[:space:]]+comm_MB=([0-9.]+)[[:space:]]+matches=([0-9]+) ]]; then
+      found=1
+      local protocol="${BASH_REMATCH[1]}"
+      local time_ms="${BASH_REMATCH[2]}"
+      local comm_mb="${BASH_REMATCH[3]}"
+      local matches="${BASH_REMATCH[4]}"
+      local status="FAIL"
+      if [[ "${cmd_status}" -eq 0 && "${line}" == *"[SUCCESS]"* ]]; then
+        status="SUCCESS"
+      fi
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "apart" "${metric}" "${executable}" "${protocol}" "${mm}" "${dimension}" "${delta}" "${p_norm}" \
+        "${time_ms}" "${comm_mb}" "${matches}" "${status}" >> "${SUMMARY_FILE}"
+    fi
+  done <<< "${output}"
+
+  if [[ "${found}" -eq 0 || "${cmd_status}" -ne 0 ]]; then
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      "apart" "${metric}" "${executable}" "__command_status_${cmd_status}" "${mm}" "${dimension}" "${delta}" "${p_norm}" \
+      "" "" "" "FAIL" >> "${SUMMARY_FILE}"
+  fi
+}
+
+run_case() {
+  local executable="$1"
+  local metric="$2"
+  local mm="$3"
+  local dimension="$4"
+  local delta="$5"
+  local p_norm="$6"
+
+  local cmd=("./${executable}" "-mm" "${mm}" "-s" "${INTERSECTION}" "-d" "${dimension}" "-delta" "${delta}" "-proto" "${PROTO}" "-input" "${INPUT_MODE}" "-reps" "${REPS}" "-warmup" "${WARMUP}")
+  if [[ -n "${p_norm}" ]]; then
+    cmd+=("-p" "${p_norm}")
+  fi
+  if [[ "${PROFILE}" -eq 1 ]]; then
+    cmd+=("-profile")
+  fi
+  if [[ "${NO_CHECK}" -eq 1 ]]; then
+    cmd+=("-nc")
+  fi
+
+  log_line "Running: ${cmd[*]}"
+  local output=""
+  local status=0
+  output="$(
+    cd "${BUILD_DIR}" || exit 1
+    "${cmd[@]}" 2>&1
+  )" || status=$?
+
+  printf '%s\n' "${output}" | tee -a "${LOG_FILE}"
+  append_summary_rows "${executable}" "${metric}" "${mm}" "${dimension}" "${delta}" "${p_norm}" "${status}" "${output}"
+
+  if [[ "${status}" -eq 0 ]]; then
+    log_line "Finished: executable=${executable}, mm=${mm}, d=${dimension}, delta=${delta}, p=${p_norm:-NA}"
+  else
+    log_line "[FAIL] executable=${executable}, mm=${mm}, d=${dimension}, delta=${delta}, p=${p_norm:-NA}, status=${status}"
+  fi
+  log_line "----------------------------------------------------"
+  return "${status}"
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --build-dir)
+      require_arg "$1" "$#"
+      BUILD_DIR="$(normalize_path "$2")"
+      shift 2
+      ;;
+    --log-dir)
+      require_arg "$1" "$#"
+      LOG_DIR="$(normalize_path "$2")"
+      shift 2
+      ;;
+    --log-file)
+      require_arg "$1" "$#"
+      LOG_FILE="$(normalize_path "$2")"
+      shift 2
+      ;;
+    --summary-file)
+      require_arg "$1" "$#"
+      SUMMARY_FILE="$(normalize_path "$2")"
+      shift 2
+      ;;
+    --mm-list|--nn-list)
+      require_arg "$1" "$#"
+      MM_LIST_RAW="$2"
+      shift 2
+      ;;
+    --mm|--nn)
+      require_arg "$1" "$#"
+      MM_LIST_RAW="$2"
+      shift 2
+      ;;
+    --d-list)
+      require_arg "$1" "$#"
+      D_LIST_RAW="$2"
+      shift 2
+      ;;
+    --d)
+      require_arg "$1" "$#"
+      D_LIST_RAW="$2"
+      shift 2
+      ;;
+    --delta-list)
+      require_arg "$1" "$#"
+      DELTA_LIST_RAW="$2"
+      shift 2
+      ;;
+    --delta)
+      require_arg "$1" "$#"
+      DELTA_LIST_RAW="$2"
+      shift 2
+      ;;
+    --p-list)
+      require_arg "$1" "$#"
+      P_LIST_RAW="$2"
+      shift 2
+      ;;
+    --p)
+      require_arg "$1" "$#"
+      P_LIST_RAW="$2"
+      shift 2
+      ;;
+    --s)
+      require_arg "$1" "$#"
+      INTERSECTION="$2"
+      shift 2
+      ;;
+    --input)
+      require_arg "$1" "$#"
+      INPUT_MODE="$2"
+      shift 2
+      ;;
+    --proto)
+      require_arg "$1" "$#"
+      PROTO="$2"
+      shift 2
+      ;;
+    --reps)
+      require_arg "$1" "$#"
+      REPS="$2"
+      shift 2
+      ;;
+    --warmup)
+      require_arg "$1" "$#"
+      WARMUP="$2"
+      shift 2
+      ;;
+    --profile)
+      PROFILE=1
+      shift
+      ;;
+    --nc)
+      NO_CHECK=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ -z "${LOG_DIR}" ]]; then
+  LOG_DIR="${BUILD_DIR}/logs"
+fi
+mkdir -p "${LOG_DIR}"
+
+timestamp="$(date +%Y%m%d_%H%M%S)"
+if [[ -z "${LOG_FILE}" ]]; then
+  LOG_FILE="${LOG_DIR}/apart_suite.${timestamp}.log"
+fi
+if [[ -z "${SUMMARY_FILE}" ]]; then
+  SUMMARY_FILE="${LOG_DIR}/apart_suite.${timestamp}.tsv"
+fi
+
+: > "${LOG_FILE}"
+printf 'family\tmetric\texecutable\tprotocol\tmm\td\tdelta\tp\ttime_ms\tcomm_MB\tmatches\tstatus\n' > "${SUMMARY_FILE}"
+
+LOCK_FILE="${BUILD_DIR}/protocol_suite.lock"
+exec 9>"${LOCK_FILE}"
+log_line "Waiting for exclusive suite lock: ${LOCK_FILE}"
+flock 9
+log_line "Acquired suite lock"
+
+declare -a MM_LIST D_LIST DELTA_LIST P_LIST
+parse_list "${MM_LIST_RAW}" MM_LIST
+parse_list "${D_LIST_RAW}" D_LIST
+parse_list "${DELTA_LIST_RAW}" DELTA_LIST
+parse_list "${P_LIST_RAW}" P_LIST
+
+log_line "Apart Suite"
+log_line "Build directory : ${BUILD_DIR}"
+log_line "Log file        : ${LOG_FILE}"
+log_line "Summary file    : ${SUMMARY_FILE}"
+log_line "mm list         : ${MM_LIST[*]}"
+log_line "d list          : ${D_LIST[*]}"
+log_line "delta list      : ${DELTA_LIST[*]}"
+log_line "p list          : ${P_LIST[*]}"
+log_line "s               : ${INTERSECTION}"
+log_line "input           : ${INPUT_MODE}"
+log_line "proto           : ${PROTO}"
+log_line "execution       : sequential, one command at a time"
+log_line "===================================================="
+
+failed=0
+total=0
+
+for mm in "${MM_LIST[@]}"; do
+  for dimension in "${D_LIST[@]}"; do
+    for delta in "${DELTA_LIST[@]}"; do
+      total=$((total + 1))
+      run_case "li_apart" "L_infty" "${mm}" "${dimension}" "${delta}" "" || failed=$((failed + 1))
+
+      for p_norm in "${P_LIST[@]}"; do
+        total=$((total + 1))
+        run_case "lp_apart" "L_p" "${mm}" "${dimension}" "${delta}" "${p_norm}" || failed=$((failed + 1))
+      done
+    done
+  done
+done
+
+log_line "Finished: total=${total}, failed=${failed}"
+log_line "Summary: ${SUMMARY_FILE}"
+
+if [[ "${failed}" -ne 0 ]]; then
+  exit 1
+fi

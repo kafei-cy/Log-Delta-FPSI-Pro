@@ -12,7 +12,6 @@
 #include "shuffle/ShuffleU8.h"
 #include "ot/simple_silent_ot.h"
 #include "peqt/peqt.h"
-#include "peqt/ddh_peqt.h"
 
 
 //use opprf + ecs, first PS then PEQT

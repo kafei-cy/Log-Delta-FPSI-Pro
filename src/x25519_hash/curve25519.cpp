@@ -147,10 +147,14 @@ oc::block Hash::StringToBlock(const std::string &str_input)
 
 oc::block Hash::BytesToBlock(const std::vector<uint8_t> &vec_A) 
 {
+    return BytesToBlock(vec_A.data(), vec_A.size());
+}
+
+oc::block Hash::BytesToBlock(const uint8_t *data, size_t size)
+{
     unsigned char output[HASH_OUTPUT_LEN];
-    BasicHash(vec_A.data(), vec_A.size(), output); 
+    BasicHash(data, size, output);
     return ((oc::block*)&output[0])[0];
-    // return _mm_load_si128((oc::block*)&output[0]);
 }
 
 

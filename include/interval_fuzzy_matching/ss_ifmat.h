@@ -2,12 +2,11 @@
 
 #include "common/define.h"
 #include "common/global.h"
-#include "x25519_hash/curve25519.h"
 #include "opprf/opprf.h"
 #include "prefix_operation/prefix_operation_u64.h"
 #include "apart/l_p_tools.h"
 #include "circuit/circuit.h"
-#include "peqt/ddh_peqt.h"
+#include "peqt/peqt.h"
 
 
 

@@ -15,22 +15,22 @@ std::vector<u64> preprocess(const std::vector<u64>& input, u64 dimension, u64 de
 void neighbor(std::vector<u64> &input_set, std::vector<block> &output_set, std::vector<u64> &exband_set, u64 delta, u64 dimension);
 
 //for OPPRF based L_infty protocol 
-std::vector<block> sender_spatial_hash_with_opprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index);
+std::vector<block> sender_spatial_hash_with_opprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, bool use_sparse_prefix = true);
 
-std::vector<block> receiver_spatial_hash_with_opprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index);
+std::vector<block> receiver_spatial_hash_with_opprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, bool use_sparse_prefix = true, bool fill_simple_item_index = true);
 
 //for sOPRF based L_infty protocol 
-std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, simulate_soprf::Stats *soprf_stats = nullptr);
+std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, simulate_soprf::Stats *soprf_stats = nullptr, bool use_sparse_prefix = true);
 
-std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, simulate_soprf::Stats *soprf_stats = nullptr);
+std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, simulate_soprf::Stats *soprf_stats = nullptr, bool fill_simple_item_index = true, bool use_sparse_prefix = true);
 
 //for OPPRF based L_p protocol 
-std::vector<block> sender_spatial_hash_with_opprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index);
+std::vector<block> sender_spatial_hash_with_opprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, bool use_sparse_prefix = true);
 
-std::vector<block> receiver_spatial_hash_with_opprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index);
+std::vector<block> receiver_spatial_hash_with_opprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, bool fill_simple_item_index = true, bool use_sparse_prefix = true);
 
 
 //for sOPRF based L_p protocol 
-std::vector<block> sender_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index);
+std::vector<block> sender_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, simulate_soprf::Stats *soprf_stats = nullptr, bool use_sparse_prefix = true);
 
-std::vector<block> receiver_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index);
+std::vector<block> receiver_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, simulate_soprf::Stats *soprf_stats = nullptr, bool fill_simple_item_index = true, bool use_sparse_prefix = true);

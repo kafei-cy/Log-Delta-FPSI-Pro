@@ -49,3 +49,8 @@ compile_commands.json
 
 # Local third-party dependency checkouts/install trees
 thirdparty/
+
+# Local notes and generated Python cache
+docs/
+__pycache__/
+*.pyc

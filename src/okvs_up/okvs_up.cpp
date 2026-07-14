@@ -10,6 +10,14 @@ u64 calc_packed_size(u64 num_blocks, u32 bit_width) {
 std::vector<u64> pack_okvs(const std::vector<block>& source, u32 bit_width) {
 
     if (bit_width > 64) throw std::runtime_error("pack_okvs: bit_width must be <= 64");
+
+    if (bit_width == 64) {
+        std::vector<u64> dest(source.size());
+        for (u64 i = 0; i < source.size(); ++i) {
+            dest[i] = source[i].mData[0];
+        }
+        return dest;
+    }
     
     u64 out_size = calc_packed_size(source.size(), bit_width);
     std::vector<u64> dest(out_size, 0);
@@ -46,6 +54,16 @@ std::vector<u64> pack_okvs(const std::vector<block>& source, u32 bit_width) {
 
 void unpack_okvs(const std::vector<u64>& source, std::vector<block>& dest, u32 bit_width) {
     if (dest.empty()) return;
+
+    if (bit_width == 64) {
+        if (source.size() < dest.size()) {
+            throw std::runtime_error("unpack_okvs: source is too small");
+        }
+        for (u64 i = 0; i < dest.size(); ++i) {
+            dest[i] = block(0, source[i]);
+        }
+        return;
+    }
 
     u64 src_idx = 0;
     u64 bit_offset = 0;

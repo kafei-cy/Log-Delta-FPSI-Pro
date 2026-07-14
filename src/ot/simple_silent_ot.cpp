@@ -20,23 +20,25 @@ void runSilentOTSender(u64 numOTs, Socket &sock, const std::vector<block> &m0_ve
     BitVector xor_choice(numOTs);
     cp::sync_wait(sock.recv(xor_choice));
 
-    std::vector<block> M0(numOTs);
-    std::vector<block> M1(numOTs);
+    std::vector<block> masked_messages(numOTs * 2);
 
     for (u32 i = 0; i < numOTs; i++)
     {
+        block masked0;
+        block masked1;
         if (xor_choice[i] == 0)
         {
-            M0[i] = m0_vec[i] ^ messages[i][0];
-            M1[i] = m1_vec[i] ^ messages[i][1];
+            masked0 = m0_vec[i] ^ messages[i][0];
+            masked1 = m1_vec[i] ^ messages[i][1];
         }else{
-            M0[i] = m0_vec[i] ^ messages[i][1];
-            M1[i] = m1_vec[i] ^ messages[i][0];
-        }        
+            masked0 = m0_vec[i] ^ messages[i][1];
+            masked1 = m1_vec[i] ^ messages[i][0];
+        }
+        masked_messages[i * 2] = masked0;
+        masked_messages[i * 2 + 1] = masked1;
     }
     
-    cp::sync_wait(sock.send(M0));
-    cp::sync_wait(sock.send(M1));
+    cp::sync_wait(sock.send(masked_messages));
 
 
 }
@@ -66,19 +68,17 @@ void runSilentOTReceiver(u64 numOTs, Socket &sock, const BitVector &real_choice_
 
     cp::sync_wait(sock.send(xor_choice));
 
-    std::vector<block> M0(numOTs);
-    std::vector<block> M1(numOTs);
-    cp::sync_wait(sock.recv(M0));
-    cp::sync_wait(sock.recv(M1));
+    std::vector<block> masked_messages(numOTs * 2);
+    cp::sync_wait(sock.recv(masked_messages));
 
     output_vec.resize(numOTs);
     for (u32 i = 0; i < numOTs; i++)
     {
         if (real_choice_vec[i] == 0)
         {
-            output_vec[i] = M0[i] ^ received_messages[i];
+            output_vec[i] = masked_messages[i * 2] ^ received_messages[i];
         }else{
-            output_vec[i] = M1[i] ^ received_messages[i];
+            output_vec[i] = masked_messages[i * 2 + 1] ^ received_messages[i];
         }
         
     }

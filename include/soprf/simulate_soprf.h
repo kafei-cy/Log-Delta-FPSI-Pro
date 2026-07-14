@@ -11,8 +11,9 @@ struct Stats {
     u64 elapsed_ns = 0;
     u64 bytes_sent = 0;
     u64 bytes_received = 0;
+    u64 slots = 0;
 
-    void add(u64 sent, u64 received, std::chrono::nanoseconds elapsed);
+    void add(u64 sent, u64 received, u64 slot_count, std::chrono::nanoseconds elapsed);
     u64 bytes() const;
     double elapsedMs() const;
 };

@@ -2,7 +2,7 @@
 
 using namespace oc;
 
-void L_Infty_FPSI_separate_four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num)
+void L_Infty_FPSI_separate_four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats)
 {
     PRNG prng(sysRandomSeed());
     u32 numBins;
@@ -22,12 +22,12 @@ void L_Infty_FPSI_separate_four(u32 idx, u32 numElements_n, u32 numElements_m, u
         std::vector<block> sender_rukv;
         //do dIDG and generate Sender's input for opprf (Sender as the receiver in opprf)
         // protocol phase 1 - 6
-        sender_rukv = sender_dIDG_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index);
+        sender_rukv = sender_dIDG_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index, true, soprf_stats, ecss_stats);
         
         //for protocol phase 7
         //prepare for ECSS
         u32 numBins = cuckoo_item_index.size();
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
+        u32 prefixes_size = prefix_sparse_size(delta);
         std::vector<block> ecss_input(numBins * dimension * prefixes_size);
 
         //sender as ecss's receiver
@@ -85,12 +85,12 @@ void L_Infty_FPSI_separate_four(u32 idx, u32 numElements_n, u32 numElements_m, u
         //do spatial hash and generate Receiver's input for opprf (Receiver as the Sender in opprf)
         // protocol phase 1 - 5 
         receiver_soprf_num = 0;
-        receiver_rukv = receiver_dIDG_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, receiver_soprf_num);
+        receiver_rukv = receiver_dIDG_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, receiver_soprf_num, false, true, soprf_stats, ecss_stats);
         
         //for protocol phase 7
         //prepare for ECSS
-        u32 numBins = simple_item_index.size();
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
+        u32 numBins = dIDGNumBins(numElements_m);
+        u32 prefixes_size = prefix_sparse_size(delta);
         std::vector<block> ecss_input(numBins * dimension * prefixes_size);
 
         for (u64 i = 0; i < ecss_input.size(); i++)

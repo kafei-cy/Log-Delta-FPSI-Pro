@@ -23,5 +23,4 @@
 
  //use dIDG
 //use soprf + ecips
-void L_P_FPSI_separate_three(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, u32 p_norm, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num);
-
+void L_P_FPSI_separate_three(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, u32 p_norm, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num, simulate_soprf::Stats *soprf_stats = nullptr, simulate_ecss::Stats *ecss_stats = nullptr);

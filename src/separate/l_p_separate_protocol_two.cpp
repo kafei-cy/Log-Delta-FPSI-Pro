@@ -3,7 +3,7 @@
 using namespace oc;
 
 
-void L_P_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, u32 p_norm, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num)
+void L_P_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, u32 p_norm, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats)
 {
     PRNG prng(sysRandomSeed());
     u32 numBins;
@@ -18,102 +18,84 @@ void L_P_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 di
 
     //idx = 0 as sender
     if (idx == 0)
-    {   
+    {
         oc::CuckooIndex cuckoo;
         std::vector<u64> cuckoo_item_index;
         std::vector<block> sender_rukv;
         //do spatial hash and generate Sender's input for opprf (Sender as the receiver in opprf)
         // protocol phase 1 - 4
         //this rukv is r_u,sigma,k,v,h
-        sender_rukv = sender_dIDG_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, cuckoo_item_index);
+        sender_rukv = sender_dIDG_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, cuckoo_item_index, true, soprf_stats, ecss_stats);
 
         u32 numBins = cuckoo_item_index.size();
-        //use delta/2
-        u32 prefixes_size = std::floor(std::log2(2 * delta / 2 + 1)) + 1;
+        u32 prefixes_size = prefix_sparse_size_lp_coordinate(delta);
 
         // protocol phase 5-6
         u64 b_size = numBins * 2 * dimension * prefixes_size;
         u32 num_components = p_norm + 1;
-        std::vector<std::vector<u64>> b0(b_size);
-        std::vector<std::vector<u64>> b1(b_size);
+        auto ecips_cell = [num_components](u64 row, u32 component) {
+            return row * static_cast<u64>(num_components) + component;
+        };
+        std::vector<u64> b0(b_size * num_components);
+        std::vector<u64> b1(b_size * num_components);
         std::vector<u64> b2(b_size);
 
-        u64 row_idx = 0; 
-
-        for (u32 i = 0; i < numBins; ++i) 
+        std::vector<block> prefixes;
+        prefixes.reserve(prefixes_size);
+        for (u32 i = 0; i < numBins; ++i)
         {
             u64 index = cuckoo_item_index[i];
             bool is_empty_bin = (index == empty_bin_tip);
-            
-            for (u32 sigma = 0; sigma < 2; ++sigma) 
+
+            for (u32 k = 0; k < dimension; ++k)
             {
-                for (u32 k = 0; k < dimension; ++k) 
+                prefixes.clear();
+                u64 Q_item = 0;
+
+                if (!is_empty_bin) {
+                    Q_item = input[index * dimension + k];
+                    prefix_path_sparse_lp_coordinate(Q_item, delta, prefixes);
+                }
+
+                for (u32 sigma = 0; sigma < 2; ++sigma)
                 {
-                    std::vector<block> prefixes;
-                    u64 Q_item = 0;
-                    
-                    if (!is_empty_bin) {
-                        Q_item = input[index * dimension + k];
-                        u32 temp_prefixes_size = std::floor(std::log2(2 * delta / 2 + 1)) + 1;
-                        prefix_path_plus(Q_item, temp_prefixes_size, prefixes);
-                        // prefix_path(Q_item, delta / 2, prefixes); 
-                    } 
-                    
-                    u64 vec_block_idx = (i * 2 * dimension + sigma * dimension + k); 
+                    u64 vec_block_idx = (i * 2 * dimension + sigma * dimension + k);
                     u64 r_ptr_base = vec_block_idx * prefixes_size * num_components;
 
-                    for (u32 v = 0; v < prefixes_size; ++v) 
+                    for (u32 v = 0; v < prefixes_size; ++v)
                     {
-                        b0[row_idx].resize(num_components);
-                        b1[row_idx].resize(num_components);
+                        u64 row_idx = ecips_row_index(i, k, sigma, v, dimension, prefixes_size);
 
                         // for empty bin
                         // for protocol step 6
-                        if (is_empty_bin || v >= prefixes.size()) 
+                        if (is_empty_bin || v >= prefixes.size())
                         {
-                            for(auto &val : b0[row_idx]) val = prng.get<u64>();
-                            for(auto &val : b1[row_idx]) val = prng.get<u64>();
+                            for (u32 h = 0; h < num_components; ++h) {
+                                b0[ecips_cell(row_idx, h)] = prng.get<u64>();
+                                b1[ecips_cell(row_idx, h)] = prng.get<u64>();
+                            }
                             b2[row_idx] = prng.get<u64>();
                         } else {
                             // for protocol step 5
 
                             // compute Bound 和 Distance
-                            block prefix_blk = prefixes[v];
-                            u64 p_val = prefix_blk.mData[1]; // Value
-                            u64 p_shift = prefix_blk.mData[0]; // Shift
-                            
-                            u64 bound_val = p_val << p_shift;
-                            if (sigma == 0) { // Bound(0, x): upper
-                                u64 mask = (p_shift >= 64) ? 0xFFFFFFFFFFFFFFFF : ((1ULL << p_shift) - 1);
-                                bound_val |= mask;
-                            }
-                            // Bound(1, x): lower
-
-                            // Distance = |Q - Bound|
-                            u64 dist = (Q_item > bound_val) ? (Q_item - bound_val) : (bound_val - Q_item);
+                            const u64 bound_val = lp_prefix_bound(prefixes[v], sigma);
+                            const u64 dist = lp_abs_distance(Q_item, bound_val);
 
                             // get r^S
                             u64 current_r_ptr = r_ptr_base + v * num_components;
 
                             // for b0 = (1, r_1, ..., r_p)
-                            b0[row_idx][0] = 1; 
+                            b0[ecips_cell(row_idx, 0)] = 1;
                             for (u32 h = 1; h <= p_norm; ++h) {
-                                b0[row_idx][h] = sender_rukv[current_r_ptr + (h - 1)].mData[0];
+                                b0[ecips_cell(row_idx, h)] = sender_rukv[current_r_ptr + (h - 1)].mData[0];
                             }
 
-                            //  b1 = (dist^p, p*dist^{p-1}, ..., 1)
-                            //  b1[h] = C(p, h) * dist^{p-h}
-                            for (u32 h = 0; h <= p_norm; ++h) {
-                                u64 coeff = nCr(p_norm, h);
-                                u64 dist_term = ipow(dist, p_norm - h);
-                                b1[row_idx][h] = coeff * dist_term;
-                            }
+                            fill_lp_distance_basis(p_norm, dist, &b1[ecips_cell(row_idx, 0)]);
 
-                            //  b2 = r_{p+1} 
+                            //  b2 = r_{p+1}
                             b2[row_idx] = sender_rukv[current_r_ptr + p_norm].mData[0];
                         }
-
-                        row_idx++;
                     }
                 }
             }
@@ -123,16 +105,8 @@ void L_P_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 di
         //prepare ECIPS's input
         //sender as ECIPS's receiver, input (b0, b1, b2)
 
-        //change input b_{u,\sigma,k,v} to 'b_{u,k,v}' = b_{u,k,\sigam,v}
-        //now v include "v" and "\sigma"
-        // --- Data Transformation for ECIPS ---
-        auto b0_ecips = change_input_2d(b0, numBins, dimension, prefixes_size);
-        auto b1_ecips = change_input_2d(b1, numBins, dimension, prefixes_size);
-        auto b2_ecips = change_input_1d(b2, numBins, dimension, prefixes_size);
-
-
         std::vector<u64> ecips_share_R;//Rand^S_u
-        receiver_ecips(b0_ecips, b1_ecips, b2_ecips, numBins, delta, dimension, p_norm, chl, ecips_share_R);
+        receiver_ecips_flat(b0, b1, b2, numBins, delta, dimension, p_norm, chl, ecips_share_R);
 
         //for protocol 9
         //first use PS
@@ -160,13 +134,13 @@ void L_P_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 di
         IFmatSender(numBins, delta, dimension, p_norm, chl, sender_IFmat_input);
 
         //get Q*
-        std::vector<u64> Q_star(numBins); 
-        
+        std::vector<u64> Q_star(numBins);
+
         for(u64 i = 0; i < numBins; ++i) {
             u64 raw_idx = cuckoo_item_index[i];
-            
-            if(raw_idx != empty_bin_tip) { 
-                Q_star[i] = input[raw_idx * dimension]; 
+
+            if(raw_idx != empty_bin_tip) {
+                Q_star[i] = input[raw_idx * dimension];
             }
         }
 
@@ -186,55 +160,55 @@ void L_P_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 di
 
         u64 numOTs = numBins;
         runSilentOTSender(numOTs, chl, m0_vec, m1_vec);
-        
+
     }
     else if(idx == 1)
     {
         std::vector<std::vector<u64>> simple_item_index;
         std::vector<block> receiver_rukp;
         //do spatial hash and generate Receiver's input for opprf (Receiver as the Sender in opprf)
-        // protocol phase 1 - 5 
+        // protocol phase 1 - 5
         receiver_soprf_num = 0;
-        receiver_rukp = receiver_dIDG_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, simple_item_index, receiver_soprf_num);
+        receiver_rukp = receiver_dIDG_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, simple_item_index, receiver_soprf_num, false, true, soprf_stats, ecss_stats);
 
-        u32 numBins = simple_item_index.size();
+        u32 numBins = dIDGNumBins(numElements_m);
 
         u32 num_components = p_norm + 1;
-        u32 prefixes_size = std::floor(std::log2(2 * delta / 2 + 1)) + 1; 
-        
+        u32 prefixes_size = prefix_sparse_size_lp_coordinate(delta);
+
         u64 a_size = numBins * 2 * dimension * prefixes_size;
-        std::vector<std::vector<u64>> a0(a_size);
+        auto ecips_cell = [num_components](u64 row, u32 component) {
+            return row * static_cast<u64>(num_components) + component;
+        };
+        std::vector<u64> a0(a_size * num_components);
         std::vector<u64> a2(a_size);
-        
-        u64 row_idx = 0; 
+
         //for protocol step 7
         //get a0, a2
-        for (u32 i = 0; i < numBins; ++i) 
+        for (u32 i = 0; i < numBins; ++i)
         {
 
-            for (u32 sigma = 0; sigma < 2; ++sigma) 
+            for (u32 sigma = 0; sigma < 2; ++sigma)
             {
-                for (u32 k = 0; k < dimension; ++k) 
+                for (u32 k = 0; k < dimension; ++k)
                 {
                     u64 r_ptr = i * dimension * num_components + k * num_components;
-                    
-                    for (u32 v = 0; v < prefixes_size; ++v) 
+
+                    for (u32 v = 0; v < prefixes_size; ++v)
                     {
-                        a0[row_idx].resize(num_components);
-                        
+                        u64 row_idx = ecips_row_index(i, k, sigma, v, dimension, prefixes_size);
+
                         // a0 = (0, -r_1, ..., -r_p)
-                        a0[row_idx][0] = 0; 
-                        
+                        a0[ecips_cell(row_idx, 0)] = 0;
+
                         for (u32 h = 1; h <= p_norm; ++h) {
 
                             u64 r_val = receiver_rukp[r_ptr + (h - 1)].mData[0];
-                            a0[row_idx][h] = 0 - r_val;
+                            a0[ecips_cell(row_idx, h)] = 0 - r_val;
                         }
-                        
+
                         // a2 = r_{p+1}
                         a2[row_idx] = receiver_rukp[r_ptr + p_norm].mData[0];
-                        
-                        row_idx++;
                     }
                 }
             }
@@ -244,12 +218,8 @@ void L_P_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 di
         //prepare ECIPS's input
         //receiver as ECIPS's sender, input (a0, a2)
 
-        // --- Data Transformation for ECIPS ---
-        auto a0_ecips = change_input_2d(a0, numBins, dimension, prefixes_size);
-        auto a2_ecips = change_input_1d(a2, numBins, dimension, prefixes_size);
-
         std::vector<u64> ecips_share_S; //Rand^R_u
-        sender_ecips(a0_ecips, a2_ecips, numBins, delta, dimension, p_norm, chl, ecips_share_S);
+        sender_ecips_flat(a0, a2, numBins, delta, dimension, p_norm, chl, ecips_share_S);
         //for protocol 9
         //first use PS
         Shuffle2Party_block shuffleParty(0, numBins);
@@ -262,10 +232,10 @@ void L_P_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 di
             u64 temp = ecips_share_S[i];
             ps_input[i] = block(0, temp);
         }
-        
+
 
         std::vector<block> ps_output(ps_input);
-        coproto::sync_wait(shuffleParty.run(chl, ps_output)); 
+        coproto::sync_wait(shuffleParty.run(chl, ps_output));
 
 
         //for protocol 10
@@ -275,7 +245,7 @@ void L_P_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 di
         {
             receiver_IFmat_input[i] = ps_output[i].mData[0];
         }
-        
+
         BitVector real_choice_bit(numBins);
 
         IFmatReceiver(numBins, delta, dimension, p_norm, chl, receiver_IFmat_input, real_choice_bit);
@@ -290,5 +260,5 @@ void L_P_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 di
         }
 
     }
-    
+
 }

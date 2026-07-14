@@ -1,9 +1,12 @@
 #include "apart/l_infty_protocol_five.h"
+#include "apart/l_infty_protocol_profile.h"
 
 using namespace oc;
+namespace li_profile = log_delta::apart_l_infty::profile;
 
 void L_Infty_FPSI_Five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, simulate_soprf::Stats *soprf_stats)
 {
+    li_profile::PhaseTrace trace("li_apart_soprf_and", idx);
     PRNG prng(sysRandomSeed());
     u32 numBins;
     u32 max_bin_size;
@@ -13,6 +16,8 @@ void L_Infty_FPSI_Five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
 
     block BLOCK_DUMMY = block(12345678, 23456789);
     block BLOCK_ABORT = block(23456789, 12345678);
+    const bool use_sparse_prefix = true;
+    const u32 prefixes_size = prefix_sparse_size(delta);
 
     //idx = 0 as sender
     if (idx == 0)
@@ -22,26 +27,31 @@ void L_Infty_FPSI_Five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         std::vector<block> sender_rukv;
         //do spatial hash and generate Sender's input for opprf (Sender as the receiver in opprf)
         // protocol phase 1 - 6
-        sender_rukv = sender_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index, soprf_stats);
+        sender_rukv = sender_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index, soprf_stats, use_sparse_prefix);
+        trace.mark("spatial_hash_soprf");
 
         //for protocol phase 7
         //prepare for ssPEQT
         u32 numBins = cuckoo_item_index.size();
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
+        if (sender_rukv.size() != static_cast<u64>(numBins) * dimension * prefixes_size) {
+            throw std::runtime_error("invalid sparse sOPRF sender output size");
+        }
 
         u64 ssPEQT_size = numBins * dimension * prefixes_size;
-        mMatrix<u8> ssPEQT_input(ssPEQT_size, sizeof(u64));
+        u32 keyBitLength = ssPEQTStatKeyBitLength(ssPEQT_size);
+        u32 keyByteLength = ssPEQTKeyByteLength(keyBitLength);
+        mMatrix<u8> ssPEQT_input(ssPEQT_size, keyByteLength, AllocType::Uninitialized);
         //for ssPEQT, must use Matrix
         for (u64 i = 0; i < ssPEQT_size; i++)
         {
             u64 temp = sender_rukv[i].mData[0];
-            memcpy(&ssPEQT_input(i, 0), &temp, sizeof(u64));
+            setSSPEQTMatrixRow(ssPEQT_input, i, temp, keyByteLength);
         }
+        trace.mark("sspeqt_input");
 
         BitVector ssPEQT_output;
-        //for u64, keyBitLength is 64
-        u32 keyBitLength = 64;
         ssPEQTsend(keyBitLength, ssPEQT_input, ssPEQT_output, chl);
+        trace.mark("sspeqt");
 
         //for protocol phase 8
         //secure and
@@ -67,11 +77,12 @@ void L_Infty_FPSI_Five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
 
         BitVector sAND_output(numBins);
         mfiANDsend(dimension, sAND_input, sAND_output, chl);
+        trace.mark("secure_and");
 
         //for protocol phase 9
         std::vector<u64> Q_star(numBins); 
         u64 empty_bin_tip = 0xFFFFFFFFFFFFFFFF;
-        //problem
+        // The final OT payload reveals the sender's first coordinate for matched bins.
         for(u64 i = 0; i < numBins; ++i) {
             u64 raw_idx = cuckoo_item_index[i];
             
@@ -98,6 +109,8 @@ void L_Infty_FPSI_Five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
 
         u64 numOTs = numBins;
         runSilentOTSender(numOTs, chl, m0_vec, m1_vec);
+        trace.mark("final_ot");
+        trace.print();
 
 
 
@@ -109,25 +122,30 @@ void L_Infty_FPSI_Five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         std::vector<block> receiver_rukv;
         //do spatial hash and generate Receiver's input for opprf (Receiver as the Sender in opprf)
         // protocol phase 1 - 6 
-        receiver_rukv = receiver_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, soprf_stats);
+        receiver_rukv = receiver_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, soprf_stats, false, use_sparse_prefix);
+        trace.mark("spatial_hash_soprf");
         
         //for protocol phase 7
         //prepare for secure and
-        u32 numBins = simple_item_index.size();
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
+        u32 numBins = static_cast<u32>(receiver_rukv.size() / (static_cast<u64>(dimension) * prefixes_size));
+        if (receiver_rukv.size() != static_cast<u64>(numBins) * dimension * prefixes_size) {
+            throw std::runtime_error("invalid sparse sOPRF receiver output size");
+        }
 
         u64 ssPEQT_size = numBins * dimension * prefixes_size;
-        mMatrix<u8> ssPEQT_input(ssPEQT_size, sizeof(u64));
+        u32 keyBitLength = ssPEQTStatKeyBitLength(ssPEQT_size);
+        u32 keyByteLength = ssPEQTKeyByteLength(keyBitLength);
+        mMatrix<u8> ssPEQT_input(ssPEQT_size, keyByteLength, AllocType::Uninitialized);
         for (u64 i = 0; i < ssPEQT_size; i++)
         {
             u64 temp = receiver_rukv[i].mData[0];
-            memcpy(&ssPEQT_input(i, 0), &temp, sizeof(u64));
+            setSSPEQTMatrixRow(ssPEQT_input, i, temp, keyByteLength);
         }
+        trace.mark("sspeqt_input");
 
         BitVector ssPEQT_output;
-        //for u64, keyBitLength is 64
-        u32 keyBitLength = 64;
         ssPEQTrecv(keyBitLength, ssPEQT_input, ssPEQT_output, chl);
+        trace.mark("sspeqt");
 
         //for protocol phase 8
         //secure and
@@ -155,6 +173,7 @@ void L_Infty_FPSI_Five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
 
         BitVector sAND_output(numBins);
         mfiANDrecv(dimension, sAND_input, sAND_output, chl);
+        trace.mark("secure_and");
 
         BitVector real_choice_bit(sAND_output);
         //for protocol phase 9
@@ -166,6 +185,8 @@ void L_Infty_FPSI_Five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         {
             output[i] = output_block[i].mData[0];
         }
+        trace.mark("final_ot");
+        trace.print();
 
         
     }

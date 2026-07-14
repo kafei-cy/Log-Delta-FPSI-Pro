@@ -71,154 +71,119 @@ make -j$(nproc)
 
 |            Executable             |         Family          |                Meaning                 |
 | :-------------------------------: | :---------------------: | :------------------------------------: |
-|  `li_apart_opprf_ecs_sspeqt_ps`   |  $L_{\infty}$ / apart   |  $\Pi_{apart}^{opprf+ecs+sspeqt+ps}$   |
-|   `li_apart_opprf_ecs_ps_peqt`    |  $L_{\infty}$ / apart   |   $\Pi_{apart}^{opprf+ecs+ps+peqt}$    |
-|       `li_apart_opprf_and`        |  $L_{\infty}$ / apart   |       $\Pi_{apart}^{opprf+and}$        |
-|       `li_apart_soprf_ecss`       |  $L_{\infty}$ / apart   |       $\Pi_{apart}^{soprf+ecss}$       |
-|       `li_apart_soprf_and`        |  $L_{\infty}$ / apart   |       $\Pi_{apart}^{soprf+and}$        |
-| `lp_apart_opprf_ecips_ssifmat_ps` |      $L_p$ / apart      | $\Pi_{apart}^{opprf+ecips+ssifmat+ps}$ |
-|  `lp_apart_opprf_ecips_ps_ifmat`  |      $L_p$ / apart      |  $\Pi_{apart}^{opprf+ecips+ps+ifmat}$  |
-|      `lp_apart_soprf_ecips`       |      $L_p$ / apart      |      $\Pi_{apart}^{soprf+ecips}$       |
-|   `li_sep_opprf_ecs_sspeqt_ps`    | $L_{\infty}$ / separate |   $\Pi_{sep}^{opprf+ecs+sspeqt+ps}$    |
-|    `li_sep_opprf_ecs_ps_peqt`     | $L_{\infty}$ / separate |    $\Pi_{sep}^{opprf+ecs+ps+peqt}$     |
-|        `li_sep_opprf_and`         | $L_{\infty}$ / separate |        $\Pi_{sep}^{opprf+and}$         |
-|        `li_sep_soprf_ecss`        | $L_{\infty}$ / separate |        $\Pi_{sep}^{soprf+ecss}$        |
-|        `li_sep_soprf_and`         | $L_{\infty}$ / separate |        $\Pi_{sep}^{soprf+and}$         |
-|  `lp_sep_opprf_ecips_ssifmat_ps`  |    $L_p$ / separate     |  $\Pi_{sep}^{opprf+ecips+ssifmat+ps}$  |
-|   `lp_sep_opprf_ecips_ps_ifmat`   |    $L_p$ / separate     |   $\Pi_{sep}^{opprf+ecips+ps+ifmat}$   |
-|       `lp_sep_soprf_ecips`        |    $L_p$ / separate     |       $\Pi_{sep}^{soprf+ecips}$        |
+|  `li_apart`       |  $L_{\infty}$ / apart   | Runs all five apart $L_{\infty}$ protocols |
+|  `lp_apart`       |      $L_p$ / apart      | Runs all three apart $L_p$ protocols |
+|  `li_sep`         | $L_{\infty}$ / separate | Runs all five separate $L_{\infty}$ protocols |
+|  `lp_sep`         |    $L_p$ / separate     | Runs all three separate $L_p$ protocols |
+|  `soprf_test`     |          sOPRF          | Component correctness test |
+|  `prefix_invariant` |        Prefix        | Checks sparse/full prefix predicates |
 
 ## Running The Code
 
 ### Test for Log-Delta-FPSI
 
-For $L_{\infty}$ protocols:
+For apart $L_{\infty}$ protocols:
 
 ```bash
 #in Log-Delta-FPSI/build
-./<executable> -r 0 -mm 8 -s 32 -d 2 -delta 256 & ./<executable> -r 1 -mm 8 -s 32 -d 2 -delta 256
+./li_apart -mm 8 -s 32 -d 2 -delta 256
 ```
 
-For $L_{p}$ protocols:
+For apart $L_p$ protocols:
 
 ```bash
 #in Log-Delta-FPSI/build
-./<executable> -r 0 -mm 8 -s 32 -d 2 -delta 256 -p 2 & ./<executable> -r 1 -mm 8 -s 32 -d 2 -delta 256 -p 2
+./lp_apart -mm 8 -s 32 -d 2 -delta 256 -p 2
 ```
 
-#### Per-executable examples
+For separate $L_{\infty}$ protocols:
 
 ```bash
-# Li / apart
-./li_apart_opprf_ecs_sspeqt_ps -r 0 -mm 8 -s 32 -d 2 -delta 256 & ./li_apart_opprf_ecs_sspeqt_ps -r 1 -mm 8 -s 32 -d 2 -delta 256
-./li_apart_opprf_ecs_ps_peqt   -r 0 -mm 8 -s 32 -d 2 -delta 256 & ./li_apart_opprf_ecs_ps_peqt   -r 1 -mm 8 -s 32 -d 2 -delta 256
-./li_apart_opprf_and           -r 0 -mm 8 -s 32 -d 2 -delta 256 & ./li_apart_opprf_and           -r 1 -mm 8 -s 32 -d 2 -delta 256
-./li_apart_soprf_ecss          -r 0 -mm 8 -s 32 -d 2 -delta 256 & ./li_apart_soprf_ecss          -r 1 -mm 8 -s 32 -d 2 -delta 256
-./li_apart_soprf_and           -r 0 -mm 8 -s 32 -d 2 -delta 256 & ./li_apart_soprf_and           -r 1 -mm 8 -s 32 -d 2 -delta 256
+./li_sep -mm 8 -s 32 -d 2 -delta 256
+```
 
-# Lp / apart
-./lp_apart_opprf_ecips_ssifmat_ps -r 0 -mm 8 -s 32 -d 2 -delta 256 -p 2 & ./lp_apart_opprf_ecips_ssifmat_ps -r 1 -mm 8 -s 32 -d 2 -delta 256 -p 2
-./lp_apart_opprf_ecips_ps_ifmat   -r 0 -mm 8 -s 32 -d 2 -delta 256 -p 2 & ./lp_apart_opprf_ecips_ps_ifmat   -r 1 -mm 8 -s 32 -d 2 -delta 256 -p 2
-./lp_apart_soprf_ecips            -r 0 -mm 8 -s 32 -d 2 -delta 256 -p 2 & ./lp_apart_soprf_ecips            -r 1 -mm 8 -s 32 -d 2 -delta 256 -p 2
+For separate $L_p$ protocols:
 
-# Li / separate
-./li_sep_opprf_ecs_sspeqt_ps -r 0 -mm 8 -s 32 -d 2 -delta 256 & ./li_sep_opprf_ecs_sspeqt_ps -r 1 -mm 8 -s 32 -d 2 -delta 256
-./li_sep_opprf_ecs_ps_peqt   -r 0 -mm 8 -s 32 -d 2 -delta 256 & ./li_sep_opprf_ecs_ps_peqt   -r 1 -mm 8 -s 32 -d 2 -delta 256
-./li_sep_opprf_and           -r 0 -mm 8 -s 32 -d 2 -delta 256 & ./li_sep_opprf_and           -r 1 -mm 8 -s 32 -d 2 -delta 256
-./li_sep_soprf_ecss          -r 0 -mm 8 -s 32 -d 2 -delta 256 & ./li_sep_soprf_ecss          -r 1 -mm 8 -s 32 -d 2 -delta 256
-./li_sep_soprf_and           -r 0 -mm 8 -s 32 -d 2 -delta 256 & ./li_sep_soprf_and           -r 1 -mm 8 -s 32 -d 2 -delta 256
-
-# Lp / separate
-./lp_sep_opprf_ecips_ssifmat_ps -r 0 -mm 8 -s 32 -d 2 -delta 256 -p 2 & ./lp_sep_opprf_ecips_ssifmat_ps -r 1 -mm 8 -s 32 -d 2 -delta 256 -p 2
-./lp_sep_opprf_ecips_ps_ifmat   -r 0 -mm 8 -s 32 -d 2 -delta 256 -p 2 & ./lp_sep_opprf_ecips_ps_ifmat   -r 1 -mm 8 -s 32 -d 2 -delta 256 -p 2
-./lp_sep_soprf_ecips            -r 0 -mm 8 -s 32 -d 2 -delta 256 -p 2 & ./lp_sep_soprf_ecips            -r 1 -mm 8 -s 32 -d 2 -delta 256 -p 2
+```bash
+./lp_sep -mm 8 -s 32 -d 2 -delta 256 -p 2
 ```
 
 #### Flags
 
 Common flags:
 
-- `-r`: party index, `0` or `1`
 - `-mm`: logarithm of set size, default `8`
 - `-m`: explicit set size
 - `-s`: planted intersection size, default `32`
 - `-d`: dimension, default `2`
 - `-delta`: fuzzy threshold, default `256`
+- `-proto`: protocol selector, `0` runs all protocols in the selected family
+- `-input`: input mode, `exact`, `fuzzy`, `boundary`, or `mixed`
 
 $L_{p}$-only flag:
 
 - `-p`: `p` in the $L_{p}$ metric, default `2`
 
-### Automated Test Script
+### Automated Test Scripts
 
 Make the shell executable once:
 
 ```bash
 #in Log-Delta-FPSI
-chmod +x autoTestShell/run_protocol_suite.sh
+chmod +x autoTestShell/run_separate_suite.sh autoTestShell/run_apart_suite.sh
 ```
 
-#### List supported groups and executables
+See `docs/protocol_tests.md` for protocol ids, input modes, and recommended regression commands.
 
-```bash
-#in Log-Delta-FPSI
-./autoTestShell/run_protocol_suite.sh --list
-```
-
-#### Run all 16 executables
+#### Run the full separate sweep
 
 Default parameter:
 
 - `mm = 8,12,16`
-- `d = 2`
-- `delta = 256`
+- `d = 2,3,4,6,8,10`
+- `delta = 16,32,64,128,256`
 - `s = 32`
-- `p = 2`
+- `p = 1,2` for $L_p$
+- `input = fuzzy`
 - `build-dir = ./build`
 
 ```bash
 #in Log-Delta-FPSI
-./autoTestShell/run_protocol_suite.sh --group all
+./autoTestShell/run_separate_suite.sh
 ```
 
-#### Run only one group
+#### Run the full apart sweep
 
 ```bash
 #in Log-Delta-FPSI
-./autoTestShell/run_protocol_suite.sh --group li-apart
-./autoTestShell/run_protocol_suite.sh --group li-sep
-./autoTestShell/run_protocol_suite.sh --group lp-apart
-./autoTestShell/run_protocol_suite.sh --group lp-sep
+./autoTestShell/run_apart_suite.sh
 ```
 
-#### Run a single executable
+#### Run a smaller sweep
 
 ```bash
-./autoTestShell/run_protocol_suite.sh \
-  --protocol lp_apart_soprf_ecips \
-  --mm 12 \
+./autoTestShell/run_separate_suite.sh \
+  --nn 8 \
   --d 2 \
   --delta 256 \
-  --p 2 \
-  --log-file build/logs/lp_apart_soprf_ecips.log
+  --p-list 1,2 \
+  --summary-file build/logs/separate_smoke.tsv
 ```
 
-#### Run multiple values for `mm`, `d`, `delta`, and `p`
+The scripts write a combined `.log` and a TSV summary with columns:
+
+```text
+family metric executable protocol mm d delta p time_ms comm_MB matches status
+```
+
+#### Run multiple values manually
 
 ```bash
-./autoTestShell/run_protocol_suite.sh \
-  --group lp-apart \
+./autoTestShell/run_apart_suite.sh \
   --mm-list 8,12,16 \
-  --d-list 2,3,4 \
+  --d-list 2,3,4,6,8,10 \
   --delta-list 16,32,64,128,256 \
   --p-list 1,2 \
-  --log-file build/logs/lp-apart.log
-```
-
-#### Combined log output
-
-The script writes all progress and receiver-side output into one combined log file, and you can specify the log file name yourself.
-
-```bash
-./autoTestShell/run_protocol_suite.sh --group all --log-file build/logs/all_tests.log
+  --log-file build/logs/apart_full.log \
+  --summary-file build/logs/apart_full.tsv
 ```

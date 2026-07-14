@@ -10,8 +10,11 @@ void run_N_Sender(u64 numOTs, u64 k, const std::vector<u64> &messages, Socket &c
 
     u64 totalOTs = numOTs * k; 
     u64 number_of_choice = (1ULL << k);
-    u64 number_of_message = numOTs * number_of_choice;
 
+    if (real_message_size == 0 || real_message_size > number_of_choice) {
+        throw std::runtime_error("run_N_Sender: invalid real message size");
+    }
+    u64 number_of_message = numOTs * real_message_size;
     if (messages.size() != number_of_message) {
         throw std::runtime_error("run_N_Sender: messages size mismatch");
     }
@@ -37,16 +40,15 @@ void run_N_Sender(u64 numOTs, u64 k, const std::vector<u64> &messages, Socket &c
         }
     }
 
-    // 3. Produce N-Choose-One OT keys via Hashing
-    std::vector<u64> random_message_hash(number_of_message);
-    
+    // 3. Produce keys only for the real N choices. The k-bit base OT still
+    // spans 2^k choices, but dummy/padded choices do not need payloads.
+    u64 bytesLength = sizeof(u64) * k;
+    std::vector<uint8_t> data_for_hash(bytesLength);
+    std::vector<u64> every_send_message(number_of_message);
     for (u64 j = 0; j < numOTs; ++j)
     {
-        for (u64 i = 0; i < number_of_choice; ++i)
+        for (u64 i = 0; i < real_message_size; ++i)
         {
-            u64 bytesLength = sizeof(u64) * k;
-            std::vector<uint8_t> data_for_hash(bytesLength);
-            
             for (u64 t = 0; t < k; ++t)
             {
                 u8 choice_bit = (i >> t) & 1;
@@ -56,18 +58,12 @@ void run_N_Sender(u64 numOTs, u64 k, const std::vector<u64> &messages, Socket &c
                 memcpy(data_for_hash.data() + sizeof(u64) * t,  &source_random_data, sizeof(u64));
             }
 
-            block temp = Hash::BytesToBlock(data_for_hash);
-            random_message_hash[j * number_of_choice + i] = temp.mData[0];
+            block temp = Hash::BytesToBlock(data_for_hash.data(), bytesLength);
+            u64 index = j * real_message_size + i;
+            every_send_message[index] = messages[index] ^ temp.mData[0];
         }
     }
-    
-    // 4. Encrypt messages
-    std::vector<u64> every_send_message(number_of_message);
-    for (u64 i = 0; i < number_of_message; i++)
-    {
-        every_send_message[i] = messages[i] ^ random_message_hash[i]; 
-    }
-    
+
     cp::sync_wait(chl.send(every_send_message));
     cp::sync_wait(chl.flush());
 }
@@ -80,6 +76,13 @@ void run_N_Receiver(u64 numOTs, u64 k, const std::vector<u64> &choices, std::vec
 
     u64 totalOTs = numOTs * k;
     u64 number_of_choice = (1ULL << k);
+
+    if (real_message_size == 0 || real_message_size > number_of_choice) {
+        throw std::runtime_error("run_N_Receiver: invalid real message size");
+    }
+    if (choices.size() != numOTs) {
+        throw std::runtime_error("run_N_Receiver: choices size mismatch");
+    }
 
     // 1. Perform Silent OT Extension (Receiver)
     SilentOtExtReceiver receiver;
@@ -95,6 +98,9 @@ void run_N_Receiver(u64 numOTs, u64 k, const std::vector<u64> &choices, std::vec
     for (u64 j = 0; j < numOTs; ++j)
     {
         u64 choice = choices[j];
+        if (choice >= number_of_choice) {
+            throw std::runtime_error("run_N_Receiver: choice out of padded message range");
+        }
         for (u64 i = 0; i < k; ++i)
         {
             real_choices[j * k + i] = (choice >> i) & 1;
@@ -106,11 +112,10 @@ void run_N_Receiver(u64 numOTs, u64 k, const std::vector<u64> &choices, std::vec
 
     // 3. Reconstruct Keys
     std::vector<u64> random_received_message_hash(numOTs);
+    u64 bytesLength = sizeof(u64) * k;
+    std::vector<uint8_t> data_for_hash(bytesLength);
     for (u64 j = 0; j < numOTs; ++j)
     {
-        u64 bytesLength = sizeof(u64) * k;
-        std::vector<uint8_t> data_for_hash(bytesLength);
-        
         for (u64 t = 0; t < k; ++t)
         {
             u64 base_ot_idx = j * k + t;
@@ -118,20 +123,24 @@ void run_N_Receiver(u64 numOTs, u64 k, const std::vector<u64> &choices, std::vec
             memcpy(data_for_hash.data() + sizeof(u64) * t,  &source_random_data, sizeof(u64));
         }
 
-        block temp = Hash::BytesToBlock(data_for_hash);
+        block temp = Hash::BytesToBlock(data_for_hash.data(), bytesLength);
         random_received_message_hash[j] = temp.mData[0];
     }    
 
-    // 4. Receive and Decrypt
-    u64 number_of_message = numOTs * number_of_choice;
+    // 4. Receive and decrypt real choices. Padded choices are dummy outputs:
+    // upper layers should not use their payload, and this avoids sending them.
+    u64 number_of_message = numOTs * real_message_size;
     std::vector<u64> every_send_message(number_of_message);
     cp::sync_wait(chl.recv(every_send_message));
 
     for (u64 j = 0; j < numOTs; ++j)
     {
         u64 choice = choices[j];
-        u64 cipher = every_send_message[j * number_of_choice + choice];
-        
-        received_messages[j] = cipher ^ random_received_message_hash[j];
+        if (choice < real_message_size) {
+            u64 cipher = every_send_message[j * real_message_size + choice];
+            received_messages[j] = cipher ^ random_received_message_hash[j];
+        } else {
+            received_messages[j] = prng.get<u64>();
+        }
     }
 }

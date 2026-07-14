@@ -1,5 +1,8 @@
 #include "circuit/circuit.h"
 
+#include <algorithm>
+#include <cstring>
+
 using namespace oc;
 
 
@@ -83,6 +86,23 @@ void ssPEQTrecv(u32 keyBitLength, mMatrix<u8> &mLabel, BitVector &out, Socket& c
         out[i] = mOut(i, 0) & 1;
     }    
 
+}
+
+u32 ssPEQTStatKeyBitLength(u64 numComparisons, u32 statisticalSecurity)
+{
+    const u64 safeComparisons = std::max<u64>(1, numComparisons);
+    const u64 bits = static_cast<u64>(statisticalSecurity) + oc::log2ceil(safeComparisons);
+    return static_cast<u32>(std::min<u64>(64, bits));
+}
+
+u32 ssPEQTKeyByteLength(u32 keyBitLength)
+{
+    return static_cast<u32>(oc::divCeil(keyBitLength, 8));
+}
+
+void setSSPEQTMatrixRow(mMatrix<u8> &matrix, u64 row, u64 value, u32 keyByteLength)
+{
+    std::memcpy(matrix.data() + row * keyByteLength, &value, keyByteLength);
 }
 
 

@@ -27,7 +27,8 @@ u64 ipow(u64 base, u32 exp) {
 std::vector<std::vector<u64>> change_input_2d(const std::vector<std::vector<u64>>& input, u32 numBins, u32 dimension, u32 prefixes_size) {
 
     u64 total_rows = input.size();
-    std::vector<std::vector<u64>> output(total_rows);
+    const size_t row_width = input.empty() ? 0 : input.front().size();
+    std::vector<std::vector<u64>> output(total_rows, std::vector<u64>(row_width));
 
     u64 src_idx = 0;
     for (u32 i = 0; i < numBins; ++i) {

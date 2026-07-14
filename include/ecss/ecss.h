@@ -23,6 +23,10 @@ void sender_ecss(std::vector<block> &sender_input, u32 numBins, u32 delta, u32 d
 void receiver_ecss(std::vector<block> &receiver_input, u32 numBins, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &receiver_output);
 
 
-void sender_ecips(std::vector<std::vector<u64>> a0, std::vector<u64> a2, u32 numBins, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &sender_output);
+void sender_ecips(const std::vector<std::vector<u64>> &a0, const std::vector<u64> &a2, u32 numBins, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &sender_output);
 
-void receiver_ecips(std::vector<std::vector<u64>> b0, std::vector<std::vector<u64>> b1, std::vector<u64> b2, u32 numBins, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &receiver_output);
+void receiver_ecips(const std::vector<std::vector<u64>> &b0, const std::vector<std::vector<u64>> &b1, const std::vector<u64> &b2, u32 numBins, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &receiver_output);
+
+void sender_ecips_flat(const std::vector<u64> &a0, const std::vector<u64> &a2, u32 numBins, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &sender_output);
+
+void receiver_ecips_flat(const std::vector<u64> &b0, const std::vector<u64> &b1, const std::vector<u64> &b2, u32 numBins, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &receiver_output);

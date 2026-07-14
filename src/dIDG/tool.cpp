@@ -1,6 +1,5 @@
 #include "dIDG/tool.h"
 
-
 using namespace osuCrypto;
 namespace cp = coproto;
 

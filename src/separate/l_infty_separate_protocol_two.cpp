@@ -2,7 +2,7 @@
 
 using namespace oc;
 
-void L_Infty_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num)
+void L_Infty_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats)
 {
     PRNG prng(sysRandomSeed());
     u32 numBins;
@@ -22,11 +22,11 @@ void L_Infty_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u3
         std::vector<block> sender_rukv;
         //do dIDG and generate Sender's input for opprf (Sender as the receiver in opprf)
         // protocol phase 1 - 6
-        sender_rukv = sender_dIDG_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index);
+        sender_rukv = sender_dIDG_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index, true, soprf_stats, ecss_stats);
         
 
         u32 numBins = cuckoo_item_index.size();
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
+        u32 prefixes_size = prefix_sparse_size(delta);
         std::vector<block> ecs_input(numBins * dimension * prefixes_size);
 
         for (u64 i = 0; i < ecs_input.size(); i++)
@@ -61,9 +61,6 @@ void L_Infty_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u3
         
         //peqt from oprf
         runPeqtSender(numBins, chl, sender_peqt_input);
-
-        //peqt from ddh
-        // runDdhPeqtSender(numBins, chl, sender_peqt_input);
 
         //get Q*
         std::vector<u64> Q_star(numBins); 
@@ -103,11 +100,11 @@ void L_Infty_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u3
         //do spatial hash and generate Receiver's input for opprf (Receiver as the Sender in opprf)
         // protocol phase 1 - 5 
         receiver_soprf_num = 0;
-        receiver_rukv = receiver_dIDG_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, receiver_soprf_num);
+        receiver_rukv = receiver_dIDG_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, receiver_soprf_num, false, true, soprf_stats, ecss_stats);
         
         //prepare for ECS
         //compute Rand_Ru
-        u32 numBins = simple_item_index.size();
+        u32 numBins = dIDGNumBins(numElements_m);
         std::vector<block> Rand_Ru(numBins);
 
         // Protocol Step 3: Rand_u = Sum_{k} (r_{u,k})
@@ -126,7 +123,7 @@ void L_Infty_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u3
 
         //receiver act as ECS's sender
         //get input
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
+        u32 prefixes_size = prefix_sparse_size(delta);
         std::vector<block> ecs_input(numBins * dimension * prefixes_size);
         for (u64 i = 0; i < numBins; i++)
         {
@@ -169,9 +166,6 @@ void L_Infty_FPSI_separate_two(u32 idx, u32 numElements_n, u32 numElements_m, u3
 
         //PEQT from oprf
         runPeqtReceiver(numBins, chl, receiver_peqt_input, real_choice_bit);
-
-        //PEQT from DDH
-        // runDdhPeqtReceiver(numBins, chl, receiver_peqt_input, real_choice_bit);
 
         //for protocol phase 10
         u64 numOTs = numBins;

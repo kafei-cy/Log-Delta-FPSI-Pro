@@ -13,9 +13,10 @@ u64 mix64(u64 x)
 
 class ScopedStats {
 public:
-    ScopedStats(Socket &chl, Stats *stats)
+    ScopedStats(Socket &chl, Stats *stats, u64 slot_count)
         : chl_(chl),
           stats_(stats),
+          slot_count_(slot_count),
           sent_before_(stats == nullptr ? 0 : chl.bytesSent()),
           recv_before_(stats == nullptr ? 0 : chl.bytesReceived()),
           start_(std::chrono::steady_clock::now())
@@ -31,12 +32,14 @@ public:
         auto elapsed = std::chrono::steady_clock::now() - start_;
         stats_->add(chl_.bytesSent() - sent_before_,
                     chl_.bytesReceived() - recv_before_,
+                    slot_count_,
                     std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed));
     }
 
 private:
     Socket &chl_;
     Stats *stats_;
+    u64 slot_count_;
     u64 sent_before_;
     u64 recv_before_;
     std::chrono::steady_clock::time_point start_;
@@ -44,10 +47,11 @@ private:
 
 } // namespace
 
-void Stats::add(u64 sent, u64 received, std::chrono::nanoseconds elapsed)
+void Stats::add(u64 sent, u64 received, u64 slot_count, std::chrono::nanoseconds elapsed)
 {
     bytes_sent += sent;
     bytes_received += received;
+    slots += slot_count;
     elapsed_ns += static_cast<u64>(elapsed.count());
 }
 
@@ -78,7 +82,7 @@ void sendReceiverShares(Socket &chl,
                         std::vector<block> &sender_shares,
                         Stats *stats)
 {
-    ScopedStats scoped(chl, stats);
+    ScopedStats scoped(chl, stats, slot_keys.size());
 
     sender_shares.resize(slot_keys.size());
     std::vector<block> receiver_shares(slot_keys.size());
@@ -94,7 +98,7 @@ std::vector<block> receiveReceiverShares(Socket &chl,
                                          u64 share_count,
                                          Stats *stats)
 {
-    ScopedStats scoped(chl, stats);
+    ScopedStats scoped(chl, stats, share_count);
 
     std::vector<block> receiver_shares(share_count);
     coproto::sync_wait(chl.recv(receiver_shares));

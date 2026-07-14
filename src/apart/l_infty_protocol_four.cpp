@@ -1,9 +1,12 @@
 #include "apart/l_infty_protocol_four.h"
+#include "apart/l_infty_protocol_profile.h"
 
 using namespace oc;
+namespace li_profile = log_delta::apart_l_infty::profile;
 
 void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, simulate_soprf::Stats *soprf_stats)
 {
+    li_profile::PhaseTrace trace("li_apart_soprf_ecss", idx);
     PRNG prng(sysRandomSeed());
     u32 numBins;
     u32 max_bin_size;
@@ -13,6 +16,8 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
 
     block BLOCK_DUMMY = block(12345678, 23456789);
     block BLOCK_ABORT = block(23456789, 12345678);
+    const bool use_sparse_prefix = true;
+    const u32 prefixes_size = prefix_sparse_size(delta);
 
     //idx = 0 as sender
     if (idx == 0)
@@ -22,13 +27,16 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         std::vector<block> sender_rukv;
         //do spatial hash and generate Sender's input for opprf (Sender as the receiver in opprf)
         // protocol phase 1 - 6
-        sender_rukv = sender_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index, soprf_stats);
+        sender_rukv = sender_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index, soprf_stats, use_sparse_prefix);
+        trace.mark("spatial_hash_soprf");
 
 
         //for protocol phase 7
         //prepare for ECSS
         u32 numBins = cuckoo_item_index.size();
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
+        if (sender_rukv.size() != static_cast<u64>(numBins) * dimension * prefixes_size) {
+            throw std::runtime_error("invalid sparse sOPRF sender output size");
+        }
         std::vector<block> ecss_input(numBins * dimension * prefixes_size);
 
         //sender as ecss's receiver
@@ -39,6 +47,7 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
 
         std::vector<u64> Rand_Su(numBins);
         receiver_ecss(ecss_input, numBins, delta, dimension, chl, Rand_Su);
+        trace.mark("ecss");
 
 
         //for protocol phase 8
@@ -52,6 +61,7 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         
         //peqt from oprf
         runPeqtSender(numBins, chl, sender_peqt_input);
+        trace.mark("peqt");
 
         //for protocol phase 9
         //get Q*
@@ -76,6 +86,8 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
 
         u64 numOTs = numBins;
         runSilentOTSender(numOTs, chl, m0_vec, m1_vec);
+        trace.mark("final_ot");
+        trace.print();
         
     }
     else if(idx == 1)
@@ -84,12 +96,15 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         std::vector<block> receiver_rukv;
         //do spatial hash and generate Receiver's input for opprf (Receiver as the Sender in opprf)
         // protocol phase 1 - 6 
-        receiver_rukv = receiver_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, soprf_stats);
+        receiver_rukv = receiver_spatial_hash_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, soprf_stats, false, use_sparse_prefix);
+        trace.mark("spatial_hash_soprf");
         
         //for protocol phase 7
         //prepare for ECSS
-        u32 numBins = simple_item_index.size();
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
+        u32 numBins = static_cast<u32>(receiver_rukv.size() / (static_cast<u64>(dimension) * prefixes_size));
+        if (receiver_rukv.size() != static_cast<u64>(numBins) * dimension * prefixes_size) {
+            throw std::runtime_error("invalid sparse sOPRF receiver output size");
+        }
         std::vector<block> ecss_input(numBins * dimension * prefixes_size);
 
         for (u64 i = 0; i < ecss_input.size(); i++)
@@ -100,6 +115,7 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
 
         std::vector<u64> Rand_Ru(numBins);
         sender_ecss(ecss_input, numBins, delta, dimension, chl, Rand_Ru);     
+        trace.mark("ecss");
 
         //for protocol phase 8
         //run PEQT
@@ -113,6 +129,7 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
 
         //PEQT from oprf
         runPeqtReceiver(numBins, chl, receiver_peqt_input, real_choice_bit);
+        trace.mark("peqt");
 
         //for protocol phase 9
         u64 numOTs = numBins;
@@ -123,6 +140,8 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         {
             output[i] = output_block[i].mData[0];
         }
+        trace.mark("final_ot");
+        trace.print();
  
         
     }

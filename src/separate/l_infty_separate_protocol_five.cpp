@@ -2,7 +2,7 @@
 
 using namespace oc;
 
-void L_Infty_FPSI_separate_five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num)
+void L_Infty_FPSI_separate_five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats)
 {
     PRNG prng(sysRandomSeed());
     u32 numBins;
@@ -22,25 +22,25 @@ void L_Infty_FPSI_separate_five(u32 idx, u32 numElements_n, u32 numElements_m, u
         std::vector<block> sender_rukv;
         //do dIDG and generate Sender's input for opprf (Sender as the receiver in opprf)
         // protocol phase 1 - 6
-        sender_rukv = sender_dIDG_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index);
+        sender_rukv = sender_dIDG_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index, true, soprf_stats, ecss_stats);
         
         //for protocol phase 7
         //prepare for ssPEQT
         u32 numBins = cuckoo_item_index.size();
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
+        u32 prefixes_size = prefix_sparse_size(delta);
 
         u64 ssPEQT_size = numBins * dimension * prefixes_size;
-        mMatrix<u8> ssPEQT_input(ssPEQT_size, sizeof(u64));
+        u32 keyBitLength = ssPEQTStatKeyBitLength(ssPEQT_size);
+        u32 keyByteLength = ssPEQTKeyByteLength(keyBitLength);
+        mMatrix<u8> ssPEQT_input(ssPEQT_size, keyByteLength, AllocType::Uninitialized);
         //for ssPEQT, must use Matrix
         for (u64 i = 0; i < ssPEQT_size; i++)
         {
             u64 temp = sender_rukv[i].mData[0];
-            memcpy(&ssPEQT_input(i, 0), &temp, sizeof(u64));
+            setSSPEQTMatrixRow(ssPEQT_input, i, temp, keyByteLength);
         }
 
         BitVector ssPEQT_output;
-        //for u64, keyBitLength is 64
-        u32 keyBitLength = 64;
         ssPEQTsend(keyBitLength, ssPEQT_input, ssPEQT_output, chl);
 
         //for protocol phase 8
@@ -108,24 +108,24 @@ void L_Infty_FPSI_separate_five(u32 idx, u32 numElements_n, u32 numElements_m, u
         //do spatial hash and generate Receiver's input for opprf (Receiver as the Sender in opprf)
         // protocol phase 1 - 5 
         receiver_soprf_num = 0;
-        receiver_rukv = receiver_dIDG_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, receiver_soprf_num);
+        receiver_rukv = receiver_dIDG_with_soprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, receiver_soprf_num, false, true, soprf_stats, ecss_stats);
         
         //for protocol phase 7
         //prepare for secure and
-        u32 numBins = simple_item_index.size();
-        u32 prefixes_size = std::floor(std::log2(2 * delta + 1)) + 1;
+        u32 numBins = dIDGNumBins(numElements_m);
+        u32 prefixes_size = prefix_sparse_size(delta);
 
         u64 ssPEQT_size = numBins * dimension * prefixes_size;
-        mMatrix<u8> ssPEQT_input(ssPEQT_size, sizeof(u64));
+        u32 keyBitLength = ssPEQTStatKeyBitLength(ssPEQT_size);
+        u32 keyByteLength = ssPEQTKeyByteLength(keyBitLength);
+        mMatrix<u8> ssPEQT_input(ssPEQT_size, keyByteLength, AllocType::Uninitialized);
         for (u64 i = 0; i < ssPEQT_size; i++)
         {
             u64 temp = receiver_rukv[i].mData[0];
-            memcpy(&ssPEQT_input(i, 0), &temp, sizeof(u64));
+            setSSPEQTMatrixRow(ssPEQT_input, i, temp, keyByteLength);
         }
 
         BitVector ssPEQT_output;
-        //for u64, keyBitLength is 64
-        u32 keyBitLength = 64;
         ssPEQTrecv(keyBitLength, ssPEQT_input, ssPEQT_output, chl);
 
         //for protocol phase 8

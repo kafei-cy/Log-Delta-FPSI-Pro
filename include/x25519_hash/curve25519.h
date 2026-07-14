@@ -92,6 +92,7 @@ namespace Hash{
     __attribute__((target("sse2")))
 
     oc::block BytesToBlock(const std::vector<uint8_t> &vec_A);
+    oc::block BytesToBlock(const uint8_t *data, size_t size);
 
 
 
@@ -106,4 +107,3 @@ namespace Hash{
 
 
 }
-

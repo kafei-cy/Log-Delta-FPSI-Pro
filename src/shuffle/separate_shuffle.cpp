@@ -1,6 +1,8 @@
 #include "shuffle/separate_shuffle.h"
 #include "common/ps_path.h"
 
+#include <stdexcept>
+
 using namespace coproto;
 
 
@@ -31,9 +33,7 @@ void Shuffle2Party::getShareCorrelation(u32 maxElementInFile, std::string fileNa
     std::ifstream inFile;
     inFile.open(inFileName, std::ios::binary | std::ios::in);
     if (!inFile.is_open()){
-        std::cout << "Shuffle2Party" << "\n";
-        std::cout << "opening file failed" << inFileName << "\n";
-        return;
+        throw std::runtime_error("Shuffle2Party opening file failed: " + inFileName);
     }
 
     if (targetSize >= mNumElements)
@@ -53,6 +53,11 @@ void Shuffle2Party::getShareCorrelation(u32 maxElementInFile, std::string fileNa
         if (mIdx == 1){
             u64 skip_count = targetSize - mNumElements;
             inFile.read((char*)mPi.data(), mNumElements * sizeof(int));
+            for (u32 i = 0; i < mNumElements; ++i) {
+                if (mPi[i] >= mNumElements) {
+                    throw std::runtime_error("Shuffle2Party permutation exceeds requested element count; regenerate PS correlation for this exact size");
+                }
+            }
             inFile.seekg(skip_count * sizeof(u32), std::ios::cur);
 
             inFile.read((char*)ma.data(), mNumElements * sizeof(block));
