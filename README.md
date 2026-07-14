@@ -44,17 +44,9 @@ cd thirdparty/volepsi
 2. Compile and install Vole-PSI:
 
 ```bash
-python3 build.py -DVOLE_PSI_ENABLE_BOOST=ON -DVOLE_PSI_ENABLE_GMW=ON -DVOLE_PSI_ENABLE_CPSI=OFF -DVOLE_PSI_ENABLE_OPPRF=OFF
+python3 build.py -DVOLE_PSI_ENABLE_BOOST=ON -DVOLE_PSI_ENABLE_GMW=ON -DVOLE_PSI_ENABLE_CPSI=OFF -DVOLE_PSI_ENABLE_OPPRF=ON
 python3 build.py --install=../libvolepsi
 cp out/build/linux/volePSI/config.h ../libvolepsi/include/volePSI/
-```
-
-### Linking Vole-PSI
-
-Vole-PSI can be linked via cmake in our CMakeLists.txt, just change the path to thirdparty/libvolepsi.
-
-```bash
-find_package(volePSI REQUIRED HINTS "/path/to/thirdparty/libvolepsi")
 ```
 
 ### Building Log-Delta-FPSI
