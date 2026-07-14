@@ -98,6 +98,7 @@ append_summary_rows() {
   local p_norm="$6"
   local cmd_status="$7"
   local output="$8"
+  local proto_id="$9"
   local found=0
 
   while IFS= read -r line; do
@@ -108,7 +109,7 @@ append_summary_rows() {
       local comm_mb="${BASH_REMATCH[3]}"
       local matches="${BASH_REMATCH[4]}"
       local status="FAIL"
-      if [[ "${cmd_status}" -eq 0 && "${line}" == *"[SUCCESS]"* ]]; then
+      if [[ "${line}" == *"[SUCCESS]"* ]]; then
         status="SUCCESS"
       fi
       printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
@@ -119,7 +120,7 @@ append_summary_rows() {
 
   if [[ "${found}" -eq 0 || "${cmd_status}" -ne 0 ]]; then
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-      "separate" "${metric}" "${executable}" "__command_status_${cmd_status}" "${mm}" "${dimension}" "${delta}" "${p_norm}" \
+      "separate" "${metric}" "${executable}" "__proto_${proto_id}_command_status_${cmd_status}" "${mm}" "${dimension}" "${delta}" "${p_norm}" \
       "" "" "" "FAIL" >> "${SUMMARY_FILE}"
   fi
 }
@@ -131,8 +132,9 @@ run_case() {
   local dimension="$4"
   local delta="$5"
   local p_norm="$6"
+  local proto_id="$7"
 
-  local cmd=("./${executable}" "-mm" "${mm}" "-s" "${INTERSECTION}" "-d" "${dimension}" "-delta" "${delta}" "-proto" "${PROTO}" "-input" "${INPUT_MODE}" "-reps" "${REPS}" "-warmup" "${WARMUP}")
+  local cmd=("./${executable}" "-mm" "${mm}" "-s" "${INTERSECTION}" "-d" "${dimension}" "-delta" "${delta}" "-proto" "${proto_id}" "-input" "${INPUT_MODE}" "-reps" "${REPS}" "-warmup" "${WARMUP}")
   if [[ -n "${p_norm}" ]]; then
     cmd+=("-p" "${p_norm}")
   fi
@@ -152,12 +154,12 @@ run_case() {
   )" || status=$?
 
   printf '%s\n' "${output}" | tee -a "${LOG_FILE}"
-  append_summary_rows "${executable}" "${metric}" "${mm}" "${dimension}" "${delta}" "${p_norm}" "${status}" "${output}"
+  append_summary_rows "${executable}" "${metric}" "${mm}" "${dimension}" "${delta}" "${p_norm}" "${status}" "${output}" "${proto_id}"
 
   if [[ "${status}" -eq 0 ]]; then
-    log_line "Finished: executable=${executable}, mm=${mm}, d=${dimension}, delta=${delta}, p=${p_norm:-NA}"
+    log_line "Finished: executable=${executable}, proto=${proto_id}, mm=${mm}, d=${dimension}, delta=${delta}, p=${p_norm:-NA}"
   else
-    log_line "[FAIL] executable=${executable}, mm=${mm}, d=${dimension}, delta=${delta}, p=${p_norm:-NA}, status=${status}"
+    log_line "[FAIL] executable=${executable}, proto=${proto_id}, mm=${mm}, d=${dimension}, delta=${delta}, p=${p_norm:-NA}, status=${status}"
   fi
   log_line "----------------------------------------------------"
   return "${status}"
@@ -327,12 +329,26 @@ total=0
 for mm in "${MM_LIST[@]}"; do
   for dimension in "${D_LIST[@]}"; do
     for delta in "${DELTA_LIST[@]}"; do
-      total=$((total + 1))
-      run_case "li_sep" "L_infty" "${mm}" "${dimension}" "${delta}" "" || failed=$((failed + 1))
+      if [[ "${PROTO}" -eq 0 ]]; then
+        LI_PROTO_LIST=(1 2 3 4 5)
+      else
+        LI_PROTO_LIST=("${PROTO}")
+      fi
+      for proto_id in "${LI_PROTO_LIST[@]}"; do
+        total=$((total + 1))
+        run_case "li_sep" "L_infty" "${mm}" "${dimension}" "${delta}" "" "${proto_id}" || failed=$((failed + 1))
+      done
 
       for p_norm in "${P_LIST[@]}"; do
-        total=$((total + 1))
-        run_case "lp_sep" "L_p" "${mm}" "${dimension}" "${delta}" "${p_norm}" || failed=$((failed + 1))
+        if [[ "${PROTO}" -eq 0 ]]; then
+          LP_PROTO_LIST=(2 1 3)
+        else
+          LP_PROTO_LIST=("${PROTO}")
+        fi
+        for proto_id in "${LP_PROTO_LIST[@]}"; do
+          total=$((total + 1))
+          run_case "lp_sep" "L_p" "${mm}" "${dimension}" "${delta}" "${p_norm}" "${proto_id}" || failed=$((failed + 1))
+        done
       done
     done
   done

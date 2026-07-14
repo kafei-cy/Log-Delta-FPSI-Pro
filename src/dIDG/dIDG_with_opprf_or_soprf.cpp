@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <stdexcept>
 
 #include <absl/container/flat_hash_map.h>
@@ -13,6 +14,7 @@ u64 separate_empty_bin_tip = 0xFFFFFFFFFFFFFFFF;
 namespace {
 
 constexpr size_t kMaxCachedPrefixes = 128;
+DIdgMode g_didg_mode = DIdgMode::Legacy;
 
 block separateLiKeyDomain()
 {
@@ -108,6 +110,248 @@ void insertStrict(KeyValueTable &table, const block &key, const block &value)
     auto [it, inserted] = table.emplace(key, value);
     if (!inserted && !sameBlock(it->second, value)) {
         throw std::runtime_error("duplicate OPPRF/sOPRF key has different values");
+    }
+}
+
+u32 liFullPrefixSize(u32 delta)
+{
+    return static_cast<u32>(std::floor(std::log2(2.0 * delta + 1.0))) + 1;
+}
+
+u64 dIDGLocalMapQuerySlots(u32 numElements_m, u32 dimension, u32 delta, bool use_sparse_prefix)
+{
+    const u32 prefixes_size = use_sparse_prefix ? prefix_sparse_size(delta) : liFullPrefixSize(delta);
+    return static_cast<u64>(numElements_m) * dimension * prefixes_size;
+}
+
+block localMapKeyFor(u32 dimension_index, const block &prefix)
+{
+    const block domain = oc::mAesFixedKey.hashBlock(block(0x4c4d444947ULL, 0x50524f544fULL));
+    const block dim_state = oc::mAesFixedKey.hashBlock(domain ^ block(dimension_index, 0x44494dULL));
+    return oc::mAesFixedKey.hashBlock(dim_state ^ prefix);
+}
+
+struct LocalMapBuildResult {
+    std::vector<block> receiver_ids;
+    KeyValueTable table;
+};
+
+LocalMapBuildResult buildReceiverLocalMapDIDG(u32 numElements_n,
+                                              u32 delta,
+                                              u32 dimension,
+                                              const std::vector<u64> &input_set,
+                                              bool use_sparse_prefix)
+{
+    PRNG prng(sysRandomSeed());
+    LocalMapBuildResult result;
+    result.receiver_ids.assign(numElements_n, oc::ZeroBlock);
+    result.table.reserve(static_cast<size_t>(numElements_n) * dimension * 4);
+
+    std::vector<block> prefixes;
+    for (u32 k = 0; k < dimension; ++k) {
+        std::vector<std::pair<u64, u64>> intervals;
+        intervals.reserve(numElements_n);
+        for (u32 i = 0; i < numElements_n; ++i) {
+            const u64 x = input_set[static_cast<u64>(i) * dimension + k];
+            const u64 start = (x > delta) ? (x - delta) : 0;
+            const u64 end = x + delta;
+            intervals.emplace_back(start, end);
+        }
+        std::sort(intervals.begin(), intervals.end());
+
+        std::vector<std::pair<u64, u64>> merged;
+        merged.reserve(intervals.size());
+        for (const auto &interval : intervals) {
+            if (!merged.empty() && interval.first <= merged.back().second) {
+                merged.back().second = std::max(merged.back().second, interval.second);
+            } else {
+                merged.push_back(interval);
+            }
+        }
+
+        std::vector<block> interval_values(merged.size());
+        for (auto &value : interval_values) {
+            value = prng.get<block>();
+        }
+
+        for (u32 i = 0; i < numElements_n; ++i) {
+            const u64 x = input_set[static_cast<u64>(i) * dimension + k];
+            auto it = std::lower_bound(
+                merged.begin(), merged.end(), x,
+                [](const std::pair<u64, u64> &interval, u64 value) {
+                    return interval.second < value;
+                });
+            if (it == merged.end() || it->first > x) {
+                throw std::runtime_error("local-map dIDG receiver interval lookup failed");
+            }
+            const size_t interval_index = static_cast<size_t>(it - merged.begin());
+            result.receiver_ids[i] = result.receiver_ids[i] ^ interval_values[interval_index];
+        }
+
+        for (size_t interval_index = 0; interval_index < merged.size(); ++interval_index) {
+            prefixes.clear();
+            if (use_sparse_prefix) {
+                prefix_trie_sparse(merged[interval_index].first, merged[interval_index].second, delta, prefixes);
+            } else {
+                prefix_trie(merged[interval_index].first, merged[interval_index].second, prefixes);
+            }
+
+            for (const block &prefix : prefixes) {
+                insertStrict(result.table,
+                             localMapKeyFor(k, prefix),
+                             interval_values[interval_index]);
+            }
+        }
+    }
+
+    return result;
+}
+
+void sendLocalMapTable(Socket &chl,
+                       const KeyValueTable &table,
+                       u64 ecss_ops,
+                       simulate_ecss::Stats *ecss_stats)
+{
+    std::vector<block> keys;
+    std::vector<block> values;
+    keys.reserve(table.size());
+    values.reserve(table.size());
+    for (const auto &entry : table) {
+        keys.push_back(entry.first);
+        values.push_back(entry.second);
+    }
+
+    simulate_ecss::Scope scope(chl, ecss_stats, ecss_ops);
+    const u64 table_size = keys.size();
+    coproto::sync_wait(chl.send(table_size));
+    coproto::sync_wait(chl.send(keys));
+    coproto::sync_wait(chl.send(values));
+}
+
+KeyValueTable recvLocalMapTable(Socket &chl,
+                                u64 ecss_ops,
+                                simulate_ecss::Stats *ecss_stats)
+{
+    simulate_ecss::Scope scope(chl, ecss_stats, ecss_ops);
+
+    u64 table_size = 0;
+    coproto::sync_wait(chl.recv(table_size));
+
+    std::vector<block> keys(table_size);
+    std::vector<block> values(table_size);
+    coproto::sync_wait(chl.recv(keys));
+    coproto::sync_wait(chl.recv(values));
+
+    KeyValueTable table;
+    table.reserve(table_size);
+    for (u64 i = 0; i < table_size; ++i) {
+        insertStrict(table, keys[i], values[i]);
+    }
+    return table;
+}
+
+void dIDGLocalMapSender(u32 numElements_m,
+                        u32 delta,
+                        u32 dimension,
+                        Socket &chl,
+                        std::vector<u64> &input_set,
+                        std::vector<block> &id_Q,
+                        simulate_ecss::Stats *ecss_stats,
+                        bool use_sparse_prefix)
+{
+    PRNG prng(sysRandomSeed());
+    const u64 ecss_ops = dIDGLocalMapQuerySlots(numElements_m, dimension, delta, use_sparse_prefix);
+    KeyValueTable table = recvLocalMapTable(chl, ecss_ops, ecss_stats);
+
+    id_Q.assign(numElements_m, oc::ZeroBlock);
+    std::vector<block> prefixes;
+    for (u32 i = 0; i < numElements_m; ++i) {
+        for (u32 k = 0; k < dimension; ++k) {
+            const u64 x = input_set[static_cast<u64>(i) * dimension + k];
+            prefixes.clear();
+            if (use_sparse_prefix) {
+                prefix_path_sparse(x, delta, prefixes);
+            } else {
+                prefix_path(x, delta, prefixes);
+            }
+
+            bool found = false;
+            block selected = oc::ZeroBlock;
+            for (const block &prefix : prefixes) {
+                auto it = table.find(localMapKeyFor(k, prefix));
+                if (it == table.end()) {
+                    continue;
+                }
+                if (found && !sameBlock(selected, it->second)) {
+                    throw std::runtime_error("local-map dIDG sender found conflicting interval values");
+                }
+                selected = it->second;
+                found = true;
+            }
+
+            if (!found) {
+                selected = prng.get<block>();
+            }
+            id_Q[i] = id_Q[i] ^ selected;
+        }
+    }
+}
+
+void dIDGLocalMapReceiver(u32 numElements_m,
+                          u32 numElements_n,
+                          u32 delta,
+                          u32 dimension,
+                          Socket &chl,
+                          std::vector<u64> &input_set,
+                          std::vector<block> &id_W,
+                          u64 &receiver_soprf_num,
+                          simulate_ecss::Stats *ecss_stats,
+                          bool use_sparse_prefix)
+{
+    LocalMapBuildResult local_map =
+        buildReceiverLocalMapDIDG(numElements_n, delta, dimension, input_set, use_sparse_prefix);
+
+    receiver_soprf_num = local_map.table.size();
+    id_W = std::move(local_map.receiver_ids);
+
+    const u64 ecss_ops = dIDGLocalMapQuerySlots(numElements_m, dimension, delta, use_sparse_prefix);
+    sendLocalMapTable(chl, local_map.table, ecss_ops, ecss_stats);
+}
+
+void buildDIDGIdsSender(u32 numElements_m,
+                        u32 numElements_n,
+                        u32 delta,
+                        u32 dimension,
+                        Socket &chl,
+                        std::vector<u64> &input_set,
+                        std::vector<block> &id_Q,
+                        simulate_soprf::Stats *soprf_stats,
+                        simulate_ecss::Stats *ecss_stats,
+                        bool use_sparse_prefix)
+{
+    if (currentDIDGMode() == DIdgMode::LocalMap) {
+        dIDGLocalMapSender(numElements_m, delta, dimension, chl, input_set, id_Q, ecss_stats, use_sparse_prefix);
+    } else {
+        dIDGSender(numElements_m, numElements_n, delta, dimension, chl, input_set, id_Q, soprf_stats, ecss_stats);
+    }
+}
+
+void buildDIDGIdsReceiver(u32 numElements_m,
+                          u32 numElements_n,
+                          u32 delta,
+                          u32 dimension,
+                          Socket &chl,
+                          std::vector<u64> &input_set,
+                          std::vector<block> &id_W,
+                          u64 &receiver_soprf_num,
+                          simulate_soprf::Stats *soprf_stats,
+                          simulate_ecss::Stats *ecss_stats,
+                          bool use_sparse_prefix)
+{
+    if (currentDIDGMode() == DIdgMode::LocalMap) {
+        dIDGLocalMapReceiver(numElements_m, numElements_n, delta, dimension, chl, input_set, id_W, receiver_soprf_num, ecss_stats, use_sparse_prefix);
+    } else {
+        dIDGReceiver(numElements_m, numElements_n, delta, dimension, chl, input_set, id_W, receiver_soprf_num, soprf_stats, ecss_stats);
     }
 }
 
@@ -240,6 +484,27 @@ void fillLpIntervalPrefixCacheEntry(u64 w_item,
 
 } // namespace
 
+void setDIDGMode(DIdgMode mode)
+{
+    g_didg_mode = mode;
+}
+
+DIdgMode currentDIDGMode()
+{
+    return g_didg_mode;
+}
+
+const char *dIDGModeName(DIdgMode mode)
+{
+    switch (mode) {
+    case DIdgMode::Legacy:
+        return "legacy";
+    case DIdgMode::LocalMap:
+        return "localmap";
+    }
+    return "unknown";
+}
+
 u32 dIDGNumBins(u32 numElements_m)
 {
     return oc::CuckooIndex<>::selectParams(numElements_m, ssp, 0, 3).numBins();
@@ -257,7 +522,7 @@ std::vector<block> sender_dIDG_with_opprf(u32 numElements_m, u32 numElements_n, 
     u32 prefixes_size = use_sparse_prefix ? prefix_sparse_size(delta) : (std::floor(std::log2(2 * delta + 1)) + 1);
 
     std::vector<block> id_Q;
-    dIDGSender(numElements_m, numElements_n, delta, dimension, chl, input_set, id_Q, soprf_stats, ecss_stats);
+    buildDIDGIdsSender(numElements_m, numElements_n, delta, dimension, chl, input_set, id_Q, soprf_stats, ecss_stats, use_sparse_prefix);
 
     block cuckooSeed = block(0x235677879795a931, 0x784915879d3e658a);
     cuckoo.insert(id_Q, cuckooSeed);
@@ -279,19 +544,20 @@ std::vector<block> sender_dIDG_with_opprf(u32 numElements_m, u32 numElements_n, 
         }
     }
 
-    //for opprf
-    std::vector<std::vector<block>> prepare_opprf_input;
-    prepare_opprf_input.resize(numBins * dimension);
-    //number of all prefixes
-    u32 opprf_input_size = 0;
+    // Build the OPPRF query keys directly in slot order.  This avoids a
+    // vector-of-vector staging table and the second pass that copied it.
+    const block padded_slot = block(0xFFFFFFFFFFFFFFFF,0xFFFFFFFFFFFFFFFF);
+    const u32 total_r_size = numBins * dimension * prefixes_size;
+    std::vector<block> total_r(total_r_size, padded_slot);
+    std::vector<block> opprf_input;
+    opprf_input.reserve(total_r_size);
 
-    std::vector<u64> Q_set(input_set);
     DIdgKeyBuilder key_builder;
+    std::vector<block> prefixes;
     for (u32 i = 0; i < numBins; i++)
     {
         auto bin = cuckoo.mBins[i];
         u64 index = cuckoo_item_index[i];
-        std::vector<block> prefixes;
         if ( index != separate_empty_bin_tip )
         {
             auto alpha = bin.hashIdx();
@@ -299,7 +565,7 @@ std::vector<block> sender_dIDG_with_opprf(u32 numElements_m, u32 numElements_n, 
             key_builder.resetBase(real_id_Q, alpha);
             for (u64 k = 0; k < dimension; k++)
             {
-                u64 Q_item = Q_set[index * dimension + k];
+                u64 Q_item = input_set[index * dimension + k];
 
                 if (use_sparse_prefix) {
                     prefix_path_sparse(Q_item, delta, prefixes);
@@ -307,54 +573,25 @@ std::vector<block> sender_dIDG_with_opprf(u32 numElements_m, u32 numElements_n, 
                     prefix_path(Q_item, delta, prefixes);
                 }
 
-                prepare_opprf_input[i * dimension + k].resize(prefixes.size());
-
-                opprf_input_size += prefixes.size();
-
                 key_builder.setDimension(k);
+                const u64 slot_base = (static_cast<u64>(i) * dimension + k) * prefixes_size;
                 for (u32 p = 0; p < prefixes.size(); p++)
                 {
-                    prepare_opprf_input[i* dimension + k][p] = key_builder.hashLiPrefix(prefixes[p]);
-
-}
-	        }
+                    opprf_input.push_back(key_builder.hashLiPrefix(prefixes[p]));
+                    total_r[slot_base + p] = oc::ZeroBlock;
+                }
+		        }
+		    }
 	    }
-    }
 
-
-    //numBins * dimension * prefixes_size
-    //if empty, fill with BlockAllOne
-    //r_u_k_v for Sender
-    u32 total_r_size = numBins * dimension * prefixes_size;
-    std::vector<block> total_r(total_r_size);
-    std::vector<block> opprf_input(opprf_input_size);
-    std::vector<block> opprf_output(opprf_input_size);
-
-    u32 count_opprf = 0;
-    for (u32 i = 0; i < numBins * dimension; ++i)
-    {
-        u32 real_prefixes_size = prepare_opprf_input[i].size();
-
-        u32 j;
-        for(j = 0; j < real_prefixes_size; ++j)
-        {
-            opprf_input[count_opprf] = prepare_opprf_input[i][j];
-            count_opprf += 1;
-        }
-
-        for (j = real_prefixes_size; j < prefixes_size; ++j)
-        {
-            total_r[i * prefixes_size + j] = block(0xFFFFFFFFFFFFFFFF,0xFFFFFFFFFFFFFFFF);
-        }
-
-    }
+    std::vector<block> opprf_output(opprf_input.size());
 
     opprfRecv(opprf_input, chl, opprf_output);
 
     u32 count_r = 0;
     for (u32 i = 0; i < total_r_size; ++i)
     {
-        if (total_r[i] != block(0xFFFFFFFFFFFFFFFF,0xFFFFFFFFFFFFFFFF))
+        if (total_r[i] != padded_slot)
         {
             total_r[i] = opprf_output[count_r];
             count_r += 1;
@@ -365,7 +602,7 @@ std::vector<block> sender_dIDG_with_opprf(u32 numElements_m, u32 numElements_n, 
     }
 
     // check opprf_output
-    assert(count_r == count_opprf);
+    assert(count_r == opprf_input.size());
 
     return total_r;
 
@@ -386,7 +623,7 @@ std::vector<block> receiver_dIDG_with_opprf(u32 numElements_m, u32 numElements_n
     }
 
     std::vector<block> id_W;
-    dIDGReceiver(numElements_m, numElements_n, delta, dimension, chl, input_set, id_W, receiver_soprf_num, soprf_stats, ecss_stats);
+    buildDIDGIdsReceiver(numElements_m, numElements_n, delta, dimension, chl, input_set, id_W, receiver_soprf_num, soprf_stats, ecss_stats, use_sparse_prefix);
 
     block cuckooSeed = block(0x235677879795a931, 0x784915879d3e658a);
     volePSI::SimpleIndex sIdx;
@@ -508,7 +745,7 @@ std::vector<block> sender_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, 
     u32 prefixes_size = use_sparse_prefix ? prefix_sparse_size(delta) : (std::floor(std::log2(2 * delta + 1)) + 1);
 
     std::vector<block> id_Q;
-    dIDGSender(numElements_m, numElements_n, delta, dimension, chl, input_set, id_Q, soprf_stats, ecss_stats);
+    buildDIDGIdsSender(numElements_m, numElements_n, delta, dimension, chl, input_set, id_Q, soprf_stats, ecss_stats, use_sparse_prefix);
 
     block cuckooSeed = block(0x235677879795a931, 0x784915879d3e658a);
     cuckoo.insert(id_Q, cuckooSeed);
@@ -530,22 +767,20 @@ std::vector<block> sender_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, 
         }
     }
 
-    //for soprf
-    //actually for okvs key, prepare_soprf_input is just okvs's receiver's input
-    std::vector<std::vector<block>> prepare_soprf_input;
-    prepare_soprf_input.resize(numBins * dimension);
-    //number of all prefixes
-    u32 soprf_input_size = 0;
+    const block padded_slot = block(0xFFFFFFFFFFFFFFFF,0xFFFFFFFFFFFFFFFF);
+    const u32 total_r_size = numBins * dimension * prefixes_size;
 
-    std::vector<block> sender_slot_keys(numBins * dimension * prefixes_size);
+    std::vector<block> sender_slot_keys(total_r_size);
+    std::vector<block> okvs_input;
+    okvs_input.reserve(total_r_size);
+    std::vector<block> total_r(total_r_size, padded_slot);
 
-    std::vector<u64> Q_set(input_set);
     DIdgKeyBuilder key_builder;
+    std::vector<block> prefixes;
     for (u32 i = 0; i < numBins; i++)
     {
         auto bin = cuckoo.mBins[i];
         u64 index = cuckoo_item_index[i];
-        std::vector<block> prefixes;
         if ( index != separate_empty_bin_tip )
         {
             auto alpha = bin.hashIdx();
@@ -553,7 +788,8 @@ std::vector<block> sender_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, 
             key_builder.resetBase(real_id_Q, alpha);
             for (u64 k = 0; k < dimension; k++)
             {
-                u64 Q_item = Q_set[index * dimension + k];
+                const u64 slot_base = (static_cast<u64>(i) * dimension + k) * prefixes_size;
+                u64 Q_item = input_set[index * dimension + k];
 
                 if (use_sparse_prefix) {
                     prefix_path_sparse(Q_item, delta, prefixes);
@@ -561,64 +797,38 @@ std::vector<block> sender_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, 
                     prefix_path(Q_item, delta, prefixes);
                 }
 
-                prepare_soprf_input[i * dimension + k].resize(prefixes.size());
-
-                soprf_input_size += prefixes.size();
-
                 key_builder.setDimension(k);
                 for (u32 p = 0; p < prefixes.size(); p++)
                 {
                     block hash_key = key_builder.hashLiPrefix(prefixes[p]);
-
-                    prepare_soprf_input[i* dimension + k][p] = hash_key;
+                    sender_slot_keys[slot_base + p] = hash_key;
+                    okvs_input.push_back(hash_key);
+                    total_r[slot_base + p] = oc::ZeroBlock;
                 }
 
+                for (u32 p = prefixes.size(); p < prefixes_size; ++p) {
+                    const u64 slot = slot_base + p;
+                    sender_slot_keys[slot] = simulate_soprf::dummyKey(slot, i * dimension + k);
+                }
+            }
+        } else {
+            for (u64 k = 0; k < dimension; ++k) {
+                const u64 slot_base = (static_cast<u64>(i) * dimension + k) * prefixes_size;
+                for (u32 p = 0; p < prefixes_size; ++p) {
+                    const u64 slot = slot_base + p;
+                    sender_slot_keys[slot] = simulate_soprf::dummyKey(slot, i * dimension + k);
+                }
             }
         }
     }
 
     //get f_0_jkv, use simulated soprf, sender as soprf's receiver
-    for (u32 i = 0; i < numBins * dimension; ++i)
-    {
-        u32 real_prefixes_size = prepare_soprf_input[i].size();
-
-        for(u32 j = 0; j < prefixes_size; ++j)
-        {
-            u64 index = i * prefixes_size + j;
-            sender_slot_keys[index] = (j < real_prefixes_size)
-                ? prepare_soprf_input[i][j]
-                : simulate_soprf::dummyKey(index, i);
-        }
-
-    }
     std::vector<block> sender_soprf_output;
     simulate_soprf::sendReceiverShares(chl, sender_slot_keys, sender_soprf_output, soprf_stats);
 
 
     //get sender okvs input (sender as okvs's receiver)
-    u32 total_r_size = numBins * dimension * prefixes_size;
-    std::vector<block> okvs_input(soprf_input_size);
-    std::vector<block> okvs_output(soprf_input_size);
-    std::vector<block> total_r(total_r_size);
-
-    u32 count_okvs = 0;
-    for (u32 i = 0; i < numBins * dimension; ++i)
-    {
-        u32 real_prefixes_size = prepare_soprf_input[i].size();
-
-        u32 j;
-        for(j = 0; j < real_prefixes_size; ++j)
-        {
-            okvs_input[count_okvs] = prepare_soprf_input[i][j];
-            count_okvs += 1;
-        }
-
-        for (j = real_prefixes_size; j < prefixes_size; ++j)
-        {
-            total_r[i * prefixes_size + j] = block(0xFFFFFFFFFFFFFFFF,0xFFFFFFFFFFFFFFFF);
-        }
-
-    }
+    std::vector<block> okvs_output(okvs_input.size());
 
     //start OKVS
     //as okvs recviver
@@ -647,7 +857,7 @@ std::vector<block> sender_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, 
     u32 count_r = 0;
     for (u64 i = 0; i < total_r_size; i++)
     {
-        if (total_r[i] != block(0xFFFFFFFFFFFFFFFF,0xFFFFFFFFFFFFFFFF))
+        if (total_r[i] != padded_slot)
         {
             // total_r[i] = okvs_output[count_r] - sender_soprf_output[i];
             block temp = block(0, okvs_output[count_r].mData[0]);
@@ -661,7 +871,7 @@ std::vector<block> sender_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, 
     }
 
     // check okvs_output
-    assert(count_r == count_okvs);
+    assert(count_r == okvs_input.size());
 
 
     //return okvs decode value - f_0_j,k,v
@@ -681,7 +891,7 @@ std::vector<block> receiver_dIDG_with_soprf(u32 numElements_m, u32 numElements_n
     }
 
     std::vector<block> id_W;
-    dIDGReceiver(numElements_m, numElements_n, delta, dimension, chl, input_set, id_W, receiver_soprf_num, soprf_stats, ecss_stats);
+    buildDIDGIdsReceiver(numElements_m, numElements_n, delta, dimension, chl, input_set, id_W, receiver_soprf_num, soprf_stats, ecss_stats, use_sparse_prefix);
 
     block cuckooSeed = block(0x235677879795a931, 0x784915879d3e658a);
     volePSI::SimpleIndex sIdx;
@@ -827,7 +1037,7 @@ std::vector<block> sender_dIDG_with_opprf_lp(u32 numElements_m, u32 numElements_
         : static_cast<u32>(std::floor(std::log2(delta + 1)) + 1);
 
     std::vector<block> id_Q;
-    dIDGSender(numElements_m, numElements_n, delta, dimension, chl, input_set, id_Q, soprf_stats, ecss_stats);
+    buildDIDGIdsSender(numElements_m, numElements_n, delta, dimension, chl, input_set, id_Q, soprf_stats, ecss_stats, use_sparse_prefix);
 
     block cuckooSeed = block(0x235677879795a931, 0x784915879d3e658a);
     cuckoo.insert(id_Q, cuckooSeed);
@@ -944,7 +1154,7 @@ std::vector<block> receiver_dIDG_with_opprf_lp(u32 numElements_m, u32 numElement
     }
 
     std::vector<block> id_W;
-    dIDGReceiver(numElements_m, numElements_n, delta, dimension, chl, input_set, id_W, receiver_soprf_num, soprf_stats, ecss_stats);
+    buildDIDGIdsReceiver(numElements_m, numElements_n, delta, dimension, chl, input_set, id_W, receiver_soprf_num, soprf_stats, ecss_stats, use_sparse_prefix);
 
     block cuckooSeed = block(0x235677879795a931, 0x784915879d3e658a);
     volePSI::SimpleIndex sIdx;
@@ -1108,7 +1318,7 @@ std::vector<block> sender_dIDG_with_soprf_lp(u32 numElements_m, u32 numElements_
         : static_cast<u32>(std::floor(std::log2(delta + 1)) + 1);
 
     std::vector<block> id_Q;
-    dIDGSender(numElements_m, numElements_n, delta, dimension, chl, input_set, id_Q, soprf_stats, ecss_stats);
+    buildDIDGIdsSender(numElements_m, numElements_n, delta, dimension, chl, input_set, id_Q, soprf_stats, ecss_stats, use_sparse_prefix);
 
     block cuckooSeed = block(0x235677879795a931, 0x784915879d3e658a);
     cuckoo.insert(id_Q, cuckooSeed);
@@ -1284,7 +1494,7 @@ std::vector<block> receiver_dIDG_with_soprf_lp(u32 numElements_m, u32 numElement
     }
 
     std::vector<block> id_W;
-    dIDGReceiver(numElements_m, numElements_n, delta, dimension, chl, input_set, id_W, receiver_soprf_num, soprf_stats, ecss_stats);
+    buildDIDGIdsReceiver(numElements_m, numElements_n, delta, dimension, chl, input_set, id_W, receiver_soprf_num, soprf_stats, ecss_stats, use_sparse_prefix);
 
     block cuckooSeed = block(0x235677879795a931, 0x784915879d3e658a);
     volePSI::SimpleIndex sIdx;

@@ -112,6 +112,13 @@ const char *inputModeName(InputMode mode)
     return "unknown";
 }
 
+DIdgMode parseDIDGMode(const std::string &mode)
+{
+    if (mode == "legacy") return DIdgMode::Legacy;
+    if (mode == "localmap") return DIdgMode::LocalMap;
+    throw std::runtime_error("unknown -didg mode: " + mode);
+}
+
 std::vector<u64> makePartyInput(u64 numElements, u32 dimension, const std::vector<u64> &intersection, block seed)
 {
     std::vector<u64> input(numElements * dimension);
@@ -318,17 +325,22 @@ RunResult runOnce(const ProtocolCase &protocol,
     const auto party1Bytes = sockets[1].bytesSent() + sockets[1].bytesReceived();
     const double rawMegabytes = ((party0Bytes + party1Bytes) / 2.0) / 1024.0 / 1024.0;
 
-    const u32 dIdgPrefixesSize = fullPrefixSize(delta);
+    const u64 measuredEcssOps = std::max(senderEcssStats.ops, receiverEcssStats.ops);
+    const bool localMapDIDG = currentDIDGMode() == DIdgMode::LocalMap;
+    const u32 dIdgPrefixesSize = localMapDIDG ? prefix_sparse_size(delta) : fullPrefixSize(delta);
     const u32 outerPrefixesSize = prefix_sparse_size(delta);
     // Only dIDG's simulated sOPRF uses the half-cost theory shortcut.
-    const u64 dIdgSenderSoprfSlots = static_cast<u64>(numElements) * dimension * dIdgPrefixesSize;
+    const u64 fallbackDIdgSenderSoprfSlots = static_cast<u64>(numElements) * dimension * dIdgPrefixesSize;
+    const u64 dIdgSenderSoprfSlots =
+        (localMapDIDG && measuredEcssOps != 0) ? measuredEcssOps : fallbackDIdgSenderSoprfSlots;
     const u64 dIdgTheorySoprfSlots = (dIdgSenderSoprfSlots + receiverSoprfNum + 1) / 2;
     const u64 outerSoprfSlots = protocol.extraSoprfSlots
         ? static_cast<u64>(receiverOutput.size()) * dimension * outerPrefixesSize
         : 0;
     const u64 totalTheorySoprfSlots = dIdgTheorySoprfSlots + outerSoprfSlots;
-    const u64 measuredEcssOps = std::max(senderEcssStats.ops, receiverEcssStats.ops);
-    const u64 fallbackIdealEcssOps = static_cast<u64>(numElements) * dimension * dIdgPrefixesSize + receiverSoprfNum;
+    const u64 fallbackIdealEcssOps = localMapDIDG
+        ? dIdgSenderSoprfSlots
+        : static_cast<u64>(numElements) * dimension * dIdgPrefixesSize + receiverSoprfNum;
     const u64 idealEcssOps = measuredEcssOps == 0 ? fallbackIdealEcssOps : measuredEcssOps;
     const double measuredSoprfMs = std::max(senderSoprfStats.elapsedMs(), receiverSoprfStats.elapsedMs());
     const double measuredSoprfMb = ((senderSoprfStats.bytes() + receiverSoprfStats.bytes()) / 2.0) / 1024.0 / 1024.0;
@@ -434,6 +446,8 @@ int main(int argc, char **argv)
     const InputMode inputMode = parseInputMode(cmd.getOr("input", std::string("exact")));
     const bool noCheck = cmd.isSet("nc");
     const bool profile = cmd.isSet("profile");
+    const DIdgMode didgMode = parseDIDGMode(cmd.getOr("didg", std::string("localmap")));
+    setDIDGMode(didgMode);
 
     if (interSize > numElements) {
         std::cerr << "Invalid parameters: -s must be <= set size." << std::endl;
@@ -446,6 +460,7 @@ int main(int argc, char **argv)
               << ", d=" << dimension
               << ", delta=" << delta
               << ", input=" << inputModeName(inputMode)
+              << ", didg=" << dIDGModeName(didgMode)
               << ", reps=" << reps
               << ", warmup=" << warmup << std::endl;
 

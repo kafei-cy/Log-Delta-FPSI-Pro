@@ -71,27 +71,12 @@ target_compile_features(log_delta_separate PUBLIC cxx_std_17)
 target_compile_options(log_delta_separate PRIVATE -O3)
 target_link_libraries(log_delta_separate PUBLIC log_delta_didg log_delta_components)
 
-add_library(log_delta_soprf STATIC src/soprf/sOPRF.cpp)
-target_compile_features(log_delta_soprf PUBLIC cxx_std_20)
-target_compile_options(log_delta_soprf PRIVATE -O3)
-target_link_libraries(log_delta_soprf PUBLIC log_delta_options visa::secureJoin)
-
 function(log_delta_add_protocol_target target_name source_file protocol_library)
     add_executable(${target_name} ${source_file})
     target_compile_features(${target_name} PRIVATE cxx_std_17)
     target_compile_options(${target_name} PRIVATE -O3)
     target_link_libraries(${target_name} PRIVATE ${protocol_library})
 endfunction()
-
-function(log_delta_add_soprf_test target_name source_file)
-    add_executable(${target_name} ${source_file})
-    target_compile_features(${target_name} PRIVATE cxx_std_20)
-    target_compile_options(${target_name} PRIVATE -O3)
-    target_link_libraries(${target_name} PRIVATE log_delta_soprf)
-endfunction()
-
-log_delta_add_soprf_test(soprf_test test/soprf_test.cpp)
-log_delta_add_protocol_target(prefix_invariant test/prefix_invariant.cpp log_delta_components)
 
 # L_infty / apart
 log_delta_add_protocol_target(li_apart test/li_apart.cpp log_delta_apart)

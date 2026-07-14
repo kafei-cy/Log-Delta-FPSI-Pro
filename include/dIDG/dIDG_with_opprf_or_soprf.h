@@ -7,6 +7,14 @@
 #include "dIDG/dIDG.h"
 #include "okvs_up/okvs_up.h"
 
+enum class DIdgMode {
+    Legacy,
+    LocalMap,
+};
+
+void setDIDGMode(DIdgMode mode);
+DIdgMode currentDIDGMode();
+const char *dIDGModeName(DIdgMode mode);
 
 u32 dIDGNumBins(u32 numElements_m);
 

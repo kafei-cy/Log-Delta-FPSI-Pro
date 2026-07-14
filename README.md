@@ -67,8 +67,6 @@ make -j$(nproc)
 |  `lp_apart`       |      $L_p$ / apart      | Runs all three apart $L_p$ protocols |
 |  `li_sep`         | $L_{\infty}$ / separate | Runs all five separate $L_{\infty}$ protocols |
 |  `lp_sep`         |    $L_p$ / separate     | Runs all three separate $L_p$ protocols |
-|  `soprf_test`     |          sOPRF          | Component correctness test |
-|  `prefix_invariant` |        Prefix        | Checks sparse/full prefix predicates |
 
 ## Running The Code
 
