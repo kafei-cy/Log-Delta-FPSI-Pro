@@ -54,3 +54,7 @@ thirdparty/
 docs/
 __pycache__/
 *.pyc
+
+# Local result/table formatting helpers
+autoTestShell/format_separate_summary.py
+autoTestShell/format_grouped_separate_report.py

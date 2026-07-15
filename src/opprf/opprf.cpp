@@ -3,9 +3,22 @@
 
 #include <volePSI/RsOpprf.h>
 
+#include <cstdlib>
+#include <iostream>
+
 using namespace osuCrypto;
 namespace cp = coproto;
 namespace li_profile = log_delta::apart_l_infty::profile;
+
+namespace {
+
+bool opprfSizeDebug()
+{
+    const char *value = std::getenv("LOG_DELTA_OPPRF_SIZE_DEBUG");
+    return value != nullptr && value[0] != '\0' && value[0] != '0';
+}
+
+}
 
 void opprfSend(std::vector<block> &input, std::vector<block> &input_r, Socket &chl)
 {
@@ -16,6 +29,10 @@ void opprfSend(std::vector<block> &input, std::vector<block> &input_r, Socket &c
 
     const u64 input_size = input.size();
     coproto::sync_wait(chl.send(input_size));
+    if (opprfSizeDebug()) {
+        std::cerr << "[opprfSend] receiver_query_size=" << recv_input_size
+                  << " sender_programmed_size=" << input_size << std::endl;
+    }
     trace.mark("size_exchange");
 
     PRNG prng(sysRandomSeed());
@@ -36,6 +53,10 @@ void opprfRecv(std::vector<block> &input, Socket &chl, std::vector<block> &outpu
 
     u64 sender_input_size = 0;
     coproto::sync_wait(chl.recv(sender_input_size));
+    if (opprfSizeDebug()) {
+        std::cerr << "[opprfRecv] receiver_query_size=" << input_size
+                  << " sender_programmed_size=" << sender_input_size << std::endl;
+    }
     trace.mark("size_exchange");
 
     output.resize(input.size());

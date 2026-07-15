@@ -1,6 +1,8 @@
 #include "separate/l_p_separate_protocol_one.h"
+#include "separate/l_p_prefix_mode.h"
 
 using namespace oc;
+namespace sep_lp = log_delta::separate_lp;
 
 
 void L_P_FPSI_separate(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, u32 p_norm, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats)
@@ -25,10 +27,10 @@ void L_P_FPSI_separate(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         //do spatial hash and generate Sender's input for opprf (Sender as the receiver in opprf)
         // protocol phase 1 - 4
         //this rukv is r_u,sigma,k,v,h
-        sender_rukv = sender_dIDG_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, cuckoo_item_index, true, soprf_stats, ecss_stats);
+        sender_rukv = sender_dIDG_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, cuckoo_item_index, sep_lp::useSparsePrefix(), soprf_stats, ecss_stats);
 
         u32 numBins = cuckoo_item_index.size();
-        u32 prefixes_size = prefix_sparse_size_lp_coordinate(delta);
+        u32 prefixes_size = sep_lp::coordinatePrefixSize(delta);
 
         // protocol phase 5-6
         u64 b_size = numBins * 2 * dimension * prefixes_size;
@@ -54,7 +56,7 @@ void L_P_FPSI_separate(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
 
                 if (!is_empty_bin) {
                     Q_item = input[index * dimension + k];
-                    prefix_path_sparse_lp_coordinate(Q_item, delta, prefixes);
+                    sep_lp::coordinatePrefixPath(Q_item, delta, prefixes);
                 }
 
                 for (u32 sigma = 0; sigma < 2; ++sigma)
@@ -192,12 +194,12 @@ void L_P_FPSI_separate(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         //do spatial hash and generate Receiver's input for opprf (Receiver as the Sender in opprf)
         // protocol phase 1 - 5
         receiver_soprf_num = 0;
-        receiver_rukp = receiver_dIDG_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, simple_item_index, receiver_soprf_num, false, true, soprf_stats, ecss_stats);
+        receiver_rukp = receiver_dIDG_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, simple_item_index, receiver_soprf_num, false, sep_lp::useSparsePrefix(), soprf_stats, ecss_stats);
 
         u32 numBins = dIDGNumBins(numElements_m);
 
         u32 num_components = p_norm + 1;
-        u32 prefixes_size = prefix_sparse_size_lp_coordinate(delta);
+        u32 prefixes_size = sep_lp::coordinatePrefixSize(delta);
 
         u64 a_size = numBins * 2 * dimension * prefixes_size;
         auto ecips_cell = [num_components](u64 row, u32 component) {

@@ -1,6 +1,8 @@
 #include "separate/l_p_separate_protocol_one.h"
 #include "separate/l_p_separate_protocol_two.h"
 #include "separate/l_p_separate_protocol_three.h"
+#include "separate/l_p_prefix_mode.h"
+#include "common/define.h"
 
 #include <algorithm>
 #include <chrono>
@@ -18,6 +20,7 @@
 #include <cryptoTools/Crypto/PRNG.h>
 
 namespace {
+namespace sep_lp = log_delta::separate_lp;
 
 const block kCommonSeed = block(0x66a1ef62af936471, 0xb59c989fb33424d3);
 const block kSenderSeed = block(0x13579bdf2468ace0, 0x1020304050607080);
@@ -295,8 +298,9 @@ RunResult runOnce(const ProtocolCase &protocol,
 
     const u64 measuredEcssOps = std::max(senderEcssStats.ops, receiverEcssStats.ops);
     const bool localMapDIDG = currentDIDGMode() == DIdgMode::LocalMap;
-    const u32 dIdgPrefixesSize = localMapDIDG ? prefix_sparse_size(delta) : fullPrefixSize(delta);
-    const u32 outerPrefixesSize = prefix_sparse_size_lp_coordinate(delta);
+    const bool useSparsePrefix = sep_lp::useSparsePrefix();
+    const u32 dIdgPrefixesSize = useSparsePrefix ? prefix_sparse_size(delta) : fullPrefixSize(delta);
+    const u32 outerPrefixesSize = sep_lp::coordinatePrefixSize(delta);
     // Only dIDG's simulated sOPRF uses the half-cost theory shortcut.
     const u64 fallbackDIdgSenderSoprfSlots = static_cast<u64>(numElements) * dimension * dIdgPrefixesSize;
     const u64 dIdgSenderSoprfSlots =
@@ -360,6 +364,131 @@ RunResult runOnce(const ProtocolCase &protocol,
     return result;
 }
 
+RunResult finishResult(const ProtocolCase &protocol,
+                       double rawMilliseconds,
+                       double rawMegabytes,
+                       const simulate_soprf::Stats &soprfStats,
+                       const simulate_ecss::Stats &ecssStats,
+                       u32 numElements,
+                       u32 dimension,
+                       u32 delta,
+                       u32 pNorm,
+                       u64 receiverSoprfNum,
+                       const std::vector<u64> &receiverOutput,
+                       const PreparedInput &prepared,
+                       InputMode inputMode,
+                       bool checkCorrectness)
+{
+    RunResult result;
+    const u64 measuredEcssOps = ecssStats.ops;
+    const bool localMapDIDG = currentDIDGMode() == DIdgMode::LocalMap;
+    const bool useSparsePrefix = sep_lp::useSparsePrefix();
+    const u32 dIdgPrefixesSize = useSparsePrefix ? prefix_sparse_size(delta) : fullPrefixSize(delta);
+    const u32 outerPrefixesSize = sep_lp::coordinatePrefixSize(delta);
+    const u64 fallbackDIdgSenderSoprfSlots = static_cast<u64>(numElements) * dimension * dIdgPrefixesSize;
+    const u64 dIdgSenderSoprfSlots =
+        (localMapDIDG && measuredEcssOps != 0) ? measuredEcssOps : fallbackDIdgSenderSoprfSlots;
+    const u64 dIdgTheorySoprfSlots = (dIdgSenderSoprfSlots + receiverSoprfNum + 1) / 2;
+    const u64 outerSoprfSlots = protocol.extraSoprfSlots
+        ? static_cast<u64>(receiverOutput.size()) * 2 * dimension * outerPrefixesSize * (pNorm + 1)
+        : 0;
+    const u64 totalTheorySoprfSlots = dIdgTheorySoprfSlots + outerSoprfSlots;
+    const u64 fallbackIdealEcssOps = localMapDIDG
+        ? dIdgSenderSoprfSlots
+        : static_cast<u64>(numElements) * dimension * dIdgPrefixesSize + receiverSoprfNum;
+    const u64 idealEcssOps = measuredEcssOps == 0 ? fallbackIdealEcssOps : measuredEcssOps;
+    const double measuredSoprfMs = soprfStats.elapsedMs();
+    const double measuredSoprfMb = soprfStats.bytes() / 1024.0 / 1024.0;
+    const double measuredEcssMs = ecssStats.elapsedMs();
+    const double measuredEcssMb = ecssStats.bytes() / 1024.0 / 1024.0;
+    const double theorySoprfMs = static_cast<double>(totalTheorySoprfSlots) * 7.1 / 1000.0;
+    const double theoryEcssMs = static_cast<double>(idealEcssOps) * 10.0 / 1000.0;
+    const double theorySoprfMb = (static_cast<double>(totalTheorySoprfSlots) * 1174.0 / 8.0) / 1024.0 / 1024.0;
+    const double theoryEcssMb = (static_cast<double>(idealEcssOps) * 610.0 / 8.0) / 1024.0 / 1024.0;
+
+    result.milliseconds = std::max(0.0, rawMilliseconds - measuredSoprfMs - measuredEcssMs) + theorySoprfMs + theoryEcssMs;
+    result.megabytes = std::max(0.0, rawMegabytes - measuredSoprfMb - measuredEcssMb) + theorySoprfMb + theoryEcssMb;
+    result.rawMilliseconds = rawMilliseconds;
+    result.rawMegabytes = rawMegabytes;
+    result.measuredSoprfMs = measuredSoprfMs;
+    result.measuredSoprfMegabytes = measuredSoprfMb;
+    result.measuredEcssMs = measuredEcssMs;
+    result.measuredEcssMegabytes = measuredEcssMb;
+    result.theorySoprfMs = theorySoprfMs;
+    result.theorySoprfMegabytes = theorySoprfMb;
+    result.theoryEcssMs = theoryEcssMs;
+    result.theoryEcssMegabytes = theoryEcssMb;
+    result.dIdgSenderSoprfSlots = dIdgSenderSoprfSlots;
+    result.dIdgTheorySoprfSlots = dIdgTheorySoprfSlots;
+    result.outerSoprfSlots = outerSoprfSlots;
+    result.totalTheorySoprfSlots = totalTheorySoprfSlots;
+    result.idealEcssOps = idealEcssOps;
+    result.measuredSoprfSlots = soprfStats.slots;
+    result.measuredEcssOps = measuredEcssOps;
+    result.receiverSoprfSlots = receiverSoprfNum;
+
+    std::vector<u64> observedValues = nonAbortOutputValues(receiverOutput);
+    result.matches = observedValues.size();
+
+    if (checkCorrectness) {
+        std::vector<u64> expectedValues = prepared.expectedOutputValues;
+        std::sort(expectedValues.begin(), expectedValues.end());
+        std::sort(observedValues.begin(), observedValues.end());
+        if (observedValues != expectedValues) {
+            throw std::runtime_error(std::string(protocol.name) + " mismatch in " +
+                                     inputModeName(inputMode) + " mode: expected " +
+                                     std::to_string(expectedValues.size()) + " matches, got " +
+                                     std::to_string(observedValues.size()));
+        }
+    }
+
+    return result;
+}
+
+RunResult runOnceNetwork(const ProtocolCase &protocol,
+                         u32 role,
+                         u32 numElements,
+                         u32 interSize,
+                         u32 dimension,
+                         u32 delta,
+                         u32 pNorm,
+                         InputMode inputMode,
+                         bool checkCorrectness)
+{
+    PreparedInput prepared = makePreparedInput(numElements, interSize, dimension, delta, inputMode);
+    Socket chl = coproto::asioConnect("localhost:" + std::to_string(PORT + 303), role);
+
+    std::vector<u64> output;
+    u64 receiverSoprfNum = 0;
+    simulate_soprf::Stats soprfStats;
+    simulate_ecss::Stats ecssStats;
+    std::vector<u64> &partyInput = role == 0 ? prepared.senderInput : prepared.receiverInput;
+
+    const auto begin = std::chrono::steady_clock::now();
+    protocol.fn(role, numElements, numElements, dimension, delta, pNorm, partyInput, chl, output, receiverSoprfNum, &soprfStats, &ecssStats);
+    const auto end = std::chrono::steady_clock::now();
+    coproto::sync_wait(chl.flush());
+
+    const double rawMilliseconds = std::chrono::duration<double, std::milli>(end - begin).count();
+    const double rawMegabytes = (chl.bytesSent() + chl.bytesReceived()) / 1024.0 / 1024.0;
+    RunResult result = finishResult(protocol,
+                                    rawMilliseconds,
+                                    rawMegabytes,
+                                    soprfStats,
+                                    ecssStats,
+                                    numElements,
+                                    dimension,
+                                    delta,
+                                    pNorm,
+                                    receiverSoprfNum,
+                                    output,
+                                    prepared,
+                                    inputMode,
+                                    checkCorrectness && role == 1);
+    coproto::sync_wait(chl.close());
+    return result;
+}
+
 void accumulateResult(RunResult &total, const RunResult &value)
 {
     total.milliseconds += value.milliseconds;
@@ -414,6 +543,9 @@ int main(int argc, char **argv)
     const bool noCheck = cmd.isSet("nc");
     const bool profile = cmd.isSet("profile");
     const DIdgMode didgMode = parseDIDGMode(cmd.getOr("didg", std::string("localmap")));
+    sep_lp::setUseSparsePrefix(sep_lp::parsePrefixMode(cmd.getOr("prefix", std::string("sparse"))));
+    const bool twoProcessMode = cmd.isSet("r");
+    const u32 role = cmd.getOr("r", 0);
     setDIDGMode(didgMode);
 
     if (interSize > numElements) {
@@ -422,6 +554,14 @@ int main(int argc, char **argv)
     }
     if (pNorm == 0) {
         std::cerr << "Invalid parameters: -p must be >= 1." << std::endl;
+        return 1;
+    }
+    if (twoProcessMode && role > 1) {
+        std::cerr << "Invalid parameters: -r must be 0 or 1." << std::endl;
+        return 1;
+    }
+    if (twoProcessMode && selectedProtocol == 0) {
+        std::cerr << "Two-process mode requires a single -proto value: 1/2/3." << std::endl;
         return 1;
     }
 
@@ -433,6 +573,10 @@ int main(int argc, char **argv)
               << ", p=" << pNorm
               << ", input=" << inputModeName(inputMode)
               << ", didg=" << dIDGModeName(didgMode)
+              << ", prefix=" << sep_lp::prefixModeName()
+              << (twoProcessMode ? ", mode=two-process" : ", mode=makePair")
+              << (twoProcessMode ? ", role=" : "")
+              << (twoProcessMode ? std::to_string(role) : "")
               << ", reps=" << reps
               << ", warmup=" << warmup << std::endl;
 
@@ -443,6 +587,34 @@ int main(int argc, char **argv)
         }
 
         ranAny = true;
+        if (twoProcessMode) {
+            for (u32 i = 0; i < warmup; ++i) {
+                runOnceNetwork(protocol, role, numElements, interSize, dimension, delta, pNorm, inputMode, !noCheck);
+            }
+
+            RunResult total;
+            u64 lastMatches = 0;
+            for (u32 i = 0; i < reps; ++i) {
+                RunResult result = runOnceNetwork(protocol, role, numElements, interSize, dimension, delta, pNorm, inputMode, !noCheck);
+                accumulateResult(total, result);
+                lastMatches = result.matches;
+            }
+
+            if (role == 1) {
+                std::cout << std::fixed << std::setprecision(3)
+                          << protocol.name
+                          << " time_ms=" << (total.milliseconds / reps)
+                          << " comm_MB=" << (total.megabytes / reps)
+                          << " matches=" << lastMatches;
+
+                if (!noCheck) {
+                    std::cout << " [SUCCESS]";
+                }
+                std::cout << std::endl;
+            }
+            continue;
+        }
+
         for (u32 i = 0; i < warmup; ++i) {
             runOnce(protocol, numElements, interSize, dimension, delta, pNorm, inputMode, !noCheck);
         }

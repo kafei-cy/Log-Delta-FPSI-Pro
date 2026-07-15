@@ -125,6 +125,20 @@ append_summary_rows() {
   fi
 }
 
+use_twoproc_full_prefix() {
+  local executable="$1"
+  local mm="$2"
+  local dimension="$3"
+  local delta="$4"
+  local p_norm="$5"
+
+  [[ "${executable}" == "lp_sep" &&
+     "${mm}" == "16" &&
+     "${dimension}" == "10" &&
+     "${delta}" == "256" &&
+     "${p_norm}" == "2" ]]
+}
+
 run_case() {
   local executable="$1"
   local metric="$2"
@@ -145,13 +159,47 @@ run_case() {
     cmd+=("-nc")
   fi
 
-  log_line "Running: ${cmd[*]}"
   local output=""
   local status=0
-  output="$(
-    cd "${BUILD_DIR}" || exit 1
-    "${cmd[@]}" 2>&1
-  )" || status=$?
+
+  if use_twoproc_full_prefix "${executable}" "${mm}" "${dimension}" "${delta}" "${p_norm}"; then
+    local cmd0=("${cmd[@]}" "-prefix" "full" "-r" "0")
+    local cmd1=("${cmd[@]}" "-prefix" "full" "-r" "1")
+    local tmp0 tmp1
+    tmp0="$(mktemp)"
+    tmp1="$(mktemp)"
+
+    log_line "Running(two-process/full-prefix): ${cmd0[*]} &"
+    log_line "Running(two-process/full-prefix): ${cmd1[*]}"
+
+    (
+      cd "${BUILD_DIR}" || exit 1
+      "${cmd0[@]}" > "${tmp0}" 2>&1
+    ) &
+    local pid0=$!
+
+    (
+      cd "${BUILD_DIR}" || exit 1
+      "${cmd1[@]}" > "${tmp1}" 2>&1
+    )
+    local status1=$?
+
+    wait "${pid0}"
+    local status0=$?
+
+    output="$(cat "${tmp0}" "${tmp1}")"
+    rm -f "${tmp0}" "${tmp1}"
+
+    if [[ "${status0}" -ne 0 || "${status1}" -ne 0 ]]; then
+      status=1
+    fi
+  else
+    log_line "Running: ${cmd[*]}"
+    output="$(
+      cd "${BUILD_DIR}" || exit 1
+      "${cmd[@]}" 2>&1
+    )" || status=$?
+  fi
 
   printf '%s\n' "${output}" | tee -a "${LOG_FILE}"
   append_summary_rows "${executable}" "${metric}" "${mm}" "${dimension}" "${delta}" "${p_norm}" "${status}" "${output}" "${proto_id}"
