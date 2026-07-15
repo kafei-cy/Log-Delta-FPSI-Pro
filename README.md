@@ -15,7 +15,7 @@ To install the required libraries and tools, run the following shell commands:
 sudo apt-get update
 
 # Install essential development tools and libraries
-sudo apt-get install build-essential libomp-dev libtool pkg-config
+sudo apt-get install build-essential libomp-dev libtool pkg-config libabsl-dev
 sudo apt install gcc g++ git make cmake
 ```
 
