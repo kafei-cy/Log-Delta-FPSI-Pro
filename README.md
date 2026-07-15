@@ -15,19 +15,8 @@ To install the required libraries and tools, run the following shell commands:
 sudo apt-get update
 
 # Install essential development tools and libraries
-sudo apt-get install build-essential libssl-dev libomp-dev libtool
+sudo apt-get install build-essential libomp-dev libtool pkg-config
 sudo apt install gcc g++ git make cmake
-
-# Install OpenSSL for this project
-# Download the latest OpenSSL from the website
-git clone https://github.com/openssl/openssl.git
-cd openssl/
-
-# To support curve25519, modify crypto/ec/curve25519.c line 211: remove "static",
-# then build and install:
-./Configure no-shared enable-ec_nistp_64_gcc_128 no-ssl2 no-ssl3 no-comp --prefix=/usr/local/openssl
-make depend
-sudo make install
 ```
 
 ### Building Vole-PSI

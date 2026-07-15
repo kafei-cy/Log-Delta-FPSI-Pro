@@ -4,8 +4,7 @@
 #include "common/global.h"
 #include "libOTe/TwoChooseOne/Silent/SilentOtExtSender.h"
 #include "libOTe/TwoChooseOne/Silent/SilentOtExtReceiver.h"
-#include "x25519_hash/curve25519.h" 
-
+#include "common/hash.h"
 /**
  * @brief 1-out-of-N OT Sender built from k binary OTs.
  * @param numOTs: number of OTs

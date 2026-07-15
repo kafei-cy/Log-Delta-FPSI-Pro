@@ -19,6 +19,7 @@
 #include "coproto/coproto.h"
 
 
+#include <span>
 #include <vector>
 
 using u64 = oc::u64;
@@ -35,7 +36,7 @@ using block  = oc::block;
 constexpr u16 PORT = 1212;
 
 template<typename T>
-using span = oc::span<T>;
+using span = std::span<T>;
 template<typename T>
 using mMatrix = oc::Matrix<T>;
 template<typename T>
@@ -70,4 +71,3 @@ constexpr u64 fieldBits = 5;
 constexpr u8 gPaxosBuildRowSize = 32;
 constexpr u8 mWeight = 3;
 constexpr u8 ssp = 40;
-

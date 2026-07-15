@@ -3,6 +3,7 @@ pkg_check_modules(ABSL_FLAT_HASH_MAP REQUIRED IMPORTED_TARGET absl_flat_hash_map
 
 set(LOG_DELTA_COMPONENT_SOURCES
     src/circuit/circuit.cpp
+    src/common/hash.cpp
     src/ecss/ecss.cpp
     src/ecss/simulate_ecss.cpp
     src/interval_fuzzy_matching/ss_ifmat.cpp
@@ -20,7 +21,6 @@ set(LOG_DELTA_COMPONENT_SOURCES
     src/shuffle/separate_shuffle.cpp
     src/soprf/simulate_soprf.cpp
     src/spatial_hash/spatial_hash_u64.cpp
-    src/x25519_hash/curve25519.cpp
 )
 
 set(LOG_DELTA_APART_SOURCES
@@ -52,28 +52,28 @@ set(LOG_DELTA_SEPARATE_SOURCES
 )
 
 add_library(log_delta_components STATIC ${LOG_DELTA_COMPONENT_SOURCES})
-target_compile_features(log_delta_components PUBLIC cxx_std_17)
+target_compile_features(log_delta_components PUBLIC cxx_std_20)
 target_compile_options(log_delta_components PRIVATE -O3)
 target_link_libraries(log_delta_components PUBLIC log_delta_options PkgConfig::ABSL_FLAT_HASH_MAP)
 
 add_library(log_delta_apart STATIC ${LOG_DELTA_APART_SOURCES})
-target_compile_features(log_delta_apart PUBLIC cxx_std_17)
+target_compile_features(log_delta_apart PUBLIC cxx_std_20)
 target_compile_options(log_delta_apart PRIVATE -O3)
 target_link_libraries(log_delta_apart PUBLIC log_delta_components)
 
 add_library(log_delta_didg STATIC ${LOG_DELTA_DIDG_SOURCES})
-target_compile_features(log_delta_didg PUBLIC cxx_std_17)
+target_compile_features(log_delta_didg PUBLIC cxx_std_20)
 target_compile_options(log_delta_didg PRIVATE -O3)
 target_link_libraries(log_delta_didg PUBLIC log_delta_components)
 
 add_library(log_delta_separate STATIC ${LOG_DELTA_SEPARATE_SOURCES})
-target_compile_features(log_delta_separate PUBLIC cxx_std_17)
+target_compile_features(log_delta_separate PUBLIC cxx_std_20)
 target_compile_options(log_delta_separate PRIVATE -O3)
 target_link_libraries(log_delta_separate PUBLIC log_delta_didg log_delta_components)
 
 function(log_delta_add_protocol_target target_name source_file protocol_library)
     add_executable(${target_name} ${source_file})
-    target_compile_features(${target_name} PRIVATE cxx_std_17)
+    target_compile_features(${target_name} PRIVATE cxx_std_20)
     target_compile_options(${target_name} PRIVATE -O3)
     target_link_libraries(${target_name} PRIVATE ${protocol_library})
 endfunction()

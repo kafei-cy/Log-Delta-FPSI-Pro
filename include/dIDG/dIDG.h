@@ -4,7 +4,7 @@
 
 #include "ecss/ecss.h"
 #include "prefix_operation/prefix_operation_u64.h"
-#include "x25519_hash/curve25519.h"
+#include "common/hash.h"
 #include "dIDG/tool.h"
 #include "ecss/simulate_ecss.h"
 #include "soprf/simulate_soprf.h"

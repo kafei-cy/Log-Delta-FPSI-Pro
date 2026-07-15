@@ -5,7 +5,7 @@
 #include "spatial_hash/spatial_hash_u64.h"
 #include "opprf/opprf.h"
 #include "prefix_operation/prefix_operation_u64.h"
-#include "x25519_hash/curve25519.h"
+#include "common/hash.h"
 #include "ecss/ecss.h"
 #include "shuffle/separate_shuffle.h"
 #include "shuffle/Shuffle_block.h"

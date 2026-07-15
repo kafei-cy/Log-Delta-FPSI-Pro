@@ -1,7 +1,7 @@
 #pragma once
 #include "common/define.h"
 #include "common/global.h"
-#include "x25519_hash/curve25519.h"
+#include "common/hash.h"
 #include "opprf/opprf.h"
 #include "prefix_operation/prefix_operation_u64.h"
 #include "okvs_up/okvs_up.h"
