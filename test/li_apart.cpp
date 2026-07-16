@@ -4,6 +4,7 @@
 #include "apart/l_infty_protocol_three.h"
 #include "apart/l_infty_protocol_four.h"
 #include "apart/l_infty_protocol_five.h"
+#include "opprf/opprf.h"
 
 #include <algorithm>
 #include <chrono>
@@ -376,6 +377,7 @@ int main(int argc, char **argv)
     const InputMode inputMode = parseInputMode(cmd.getOr("input", std::string("exact")));
     const bool noCheck = cmd.isSet("nc");
     const bool profile = cmd.isSet("profile");
+    log_delta::opprf::setBackend(log_delta::opprf::Backend::Custom);
     log_delta::apart_l_infty::profile::setEnabled(profile);
 
     if (interSize > numElements) {

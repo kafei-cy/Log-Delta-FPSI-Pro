@@ -17,6 +17,18 @@
 #include "common/define.h"
 #include "common/global.h"
 
+namespace log_delta::opprf {
+
+enum class Backend {
+    Custom,
+    RsOpprf,
+};
+
+void setBackend(Backend backend);
+
+Backend currentBackend();
+
+} // namespace log_delta::opprf
 
 void opprfSend(std::vector<block> &input, std::vector<block> &input_r, Socket &chl);
 

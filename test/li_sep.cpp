@@ -3,6 +3,7 @@
 #include "separate/l_infty_separate_protocol_three.h"
 #include "separate/l_infty_separate_protocol_four.h"
 #include "separate/l_infty_separate_protocol_five.h"
+#include "opprf/opprf.h"
 
 #include <algorithm>
 #include <chrono>
@@ -447,6 +448,7 @@ int main(int argc, char **argv)
     const bool noCheck = cmd.isSet("nc");
     const bool profile = cmd.isSet("profile");
     const DIdgMode didgMode = parseDIDGMode(cmd.getOr("didg", std::string("localmap")));
+    log_delta::opprf::setBackend(log_delta::opprf::Backend::RsOpprf);
     setDIDGMode(didgMode);
 
     if (interSize > numElements) {

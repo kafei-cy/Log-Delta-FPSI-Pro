@@ -1,4 +1,5 @@
 #include "apart/l_p_protocol_one.h"
+#include "apart/prefix_policy.h"
 #include "apart/l_p_protocol_profile.h"
 
 using namespace oc;
@@ -17,6 +18,7 @@ void L_P_FPSI_one(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, 
     block BLOCK_DUMMY = block(12345678, 23456789);
     block BLOCK_ABORT = block(23456789, 12345678);
     u64 empty_bin_tip = 0xFFFFFFFFFFFFFFFF;
+    const bool use_sparse_prefix = log_delta::apart_prefix::useSparsePrefix();
     lp_profile::PhaseTrace trace("lp_apart_opprf_ecips_ssifmat_ps", idx);
     trace.count("dimension", dimension);
     trace.count("delta", delta);
@@ -31,11 +33,11 @@ void L_P_FPSI_one(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, 
         //do spatial hash and generate Sender's input for opprf (Sender as the receiver in opprf)
         // protocol phase 1 - 4
         //this rukv is r_u,sigma,k,v,h
-        sender_rukv = sender_spatial_hash_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, cuckoo_item_index);
+        sender_rukv = sender_spatial_hash_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, cuckoo_item_index, use_sparse_prefix);
         trace.mark("spatial_hash_opprf");
 
         u32 numBins = cuckoo_item_index.size();
-        u32 prefixes_size = prefix_sparse_size_lp_coordinate(delta);
+        u32 prefixes_size = log_delta::apart_prefix::lpPrefixSize(delta);
         trace.count("numBins", numBins);
         trace.count("prefixes_size", prefixes_size);
 
@@ -63,7 +65,7 @@ void L_P_FPSI_one(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, 
 
                 if (!is_empty_bin) {
                     Q_item = input[index * dimension + k];
-                    prefix_path_sparse_lp_coordinate(Q_item, delta, prefixes);
+                    log_delta::apart_prefix::lpPrefixPath(Q_item, delta, prefixes_size, prefixes);
                 }
 
                 for (u32 sigma = 0; sigma < 2; ++sigma)
@@ -207,11 +209,11 @@ void L_P_FPSI_one(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, 
         //do spatial hash and generate Receiver's input for opprf (Receiver as the Sender in opprf)
         // protocol phase 1 - 5
         u32 num_components = p_norm + 1;
-        receiver_rukp = receiver_spatial_hash_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, simple_item_index, false);
+        receiver_rukp = receiver_spatial_hash_with_opprf_lp(numElements_m, numElements_n, delta, dimension, p_norm, chl, input, simple_item_index, false, use_sparse_prefix);
         trace.mark("spatial_hash_opprf");
 
         u32 numBins = static_cast<u32>(receiver_rukp.size() / (static_cast<u64>(dimension) * num_components));
-        u32 prefixes_size = prefix_sparse_size_lp_coordinate(delta);
+        u32 prefixes_size = log_delta::apart_prefix::lpPrefixSize(delta);
         trace.count("numBins", numBins);
         trace.count("prefixes_size", prefixes_size);
 

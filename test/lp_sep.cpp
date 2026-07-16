@@ -3,6 +3,7 @@
 #include "separate/l_p_separate_protocol_three.h"
 #include "separate/l_p_prefix_mode.h"
 #include "common/define.h"
+#include "opprf/opprf.h"
 
 #include <algorithm>
 #include <chrono>
@@ -546,6 +547,7 @@ int main(int argc, char **argv)
     sep_lp::setUseSparsePrefix(sep_lp::parsePrefixMode(cmd.getOr("prefix", std::string("sparse"))));
     const bool twoProcessMode = cmd.isSet("r");
     const u32 role = cmd.getOr("r", 0);
+    log_delta::opprf::setBackend(log_delta::opprf::Backend::RsOpprf);
     setDIDGMode(didgMode);
 
     if (interSize > numElements) {

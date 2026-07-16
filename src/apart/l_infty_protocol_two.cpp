@@ -1,6 +1,7 @@
 #include "apart/l_infty_protocol_two.h"
 #include "apart/l_infty_protocol_profile.h"
 #include "apart/l_infty_protocol_utils.h"
+#include "apart/prefix_policy.h"
 
 using namespace oc;
 namespace li_detail = log_delta::apart_l_infty;
@@ -19,6 +20,7 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
 
     block BLOCK_DUMMY = block(12345678, 23456789);
     block BLOCK_ABORT = block(23456789, 12345678);
+    const bool use_sparse_prefix = log_delta::apart_prefix::useSparsePrefix();
 
     //idx = 0 as sender
     if (idx == 0)
@@ -28,7 +30,7 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
         std::vector<block> sender_rukv;
         //do spatial hash and generate Sender's input for opprf (Sender as the receiver in opprf)
         // protocol phase 1 - 5 
-        sender_rukv = sender_spatial_hash_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index, true);
+        sender_rukv = sender_spatial_hash_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, cuckoo_item_index, use_sparse_prefix);
         trace.mark("spatial_hash_opprf");
 
         u32 numBins = cuckoo_item_index.size();
@@ -93,7 +95,7 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
         std::vector<block> receiver_rukv;
         //do spatial hash and generate Receiver's input for opprf (Receiver as the Sender in opprf)
         // protocol phase 1 - 5 
-        receiver_rukv = receiver_spatial_hash_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, true, false);
+        receiver_rukv = receiver_spatial_hash_with_opprf(numElements_m, numElements_n, delta, dimension, chl, input, simple_item_index, use_sparse_prefix, false);
         trace.mark("spatial_hash_opprf");
         
         //prepare for ECS
@@ -117,7 +119,7 @@ void L_Infty_FPSI_Two(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimensi
 
         //receiver act as ECS's sender
         //get input
-        u32 prefixes_size = li_detail::prefixSizeSparse(delta);
+        u32 prefixes_size = log_delta::apart_prefix::liPrefixSize(delta);
         std::vector<block> ecs_input;
         li_detail::fillReceiverEcsInput(receiver_rukv, numBins, dimension, prefixes_size, ecs_input);
         trace.mark("ecs_input");

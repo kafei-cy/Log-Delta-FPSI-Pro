@@ -1,5 +1,6 @@
 #include "apart/l_infty_protocol_four.h"
 #include "apart/l_infty_protocol_profile.h"
+#include "apart/prefix_policy.h"
 
 using namespace oc;
 namespace li_profile = log_delta::apart_l_infty::profile;
@@ -16,8 +17,8 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
 
     block BLOCK_DUMMY = block(12345678, 23456789);
     block BLOCK_ABORT = block(23456789, 12345678);
-    const bool use_sparse_prefix = true;
-    const u32 prefixes_size = prefix_sparse_size(delta);
+    const bool use_sparse_prefix = log_delta::apart_prefix::useSparsePrefix();
+    const u32 prefixes_size = log_delta::apart_prefix::liPrefixSize(delta);
 
     //idx = 0 as sender
     if (idx == 0)
@@ -35,7 +36,7 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         //prepare for ECSS
         u32 numBins = cuckoo_item_index.size();
         if (sender_rukv.size() != static_cast<u64>(numBins) * dimension * prefixes_size) {
-            throw std::runtime_error("invalid sparse sOPRF sender output size");
+            throw std::runtime_error("invalid sOPRF sender output size");
         }
         std::vector<block> ecss_input(numBins * dimension * prefixes_size);
 
@@ -103,7 +104,7 @@ void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimens
         //prepare for ECSS
         u32 numBins = static_cast<u32>(receiver_rukv.size() / (static_cast<u64>(dimension) * prefixes_size));
         if (receiver_rukv.size() != static_cast<u64>(numBins) * dimension * prefixes_size) {
-            throw std::runtime_error("invalid sparse sOPRF receiver output size");
+            throw std::runtime_error("invalid sOPRF receiver output size");
         }
         std::vector<block> ecss_input(numBins * dimension * prefixes_size);
 

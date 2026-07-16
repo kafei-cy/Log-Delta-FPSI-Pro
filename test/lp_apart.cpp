@@ -2,6 +2,7 @@
 #include "apart/l_p_protocol_profile.h"
 #include "apart/l_p_protocol_two.h"
 #include "apart/l_p_protocol_three.h"
+#include "opprf/opprf.h"
 
 #include <algorithm>
 #include <chrono>
@@ -380,6 +381,7 @@ int main(int argc, char **argv)
     const InputMode inputMode = parseInputMode(cmd.getOr("input", std::string("exact")));
     const bool noCheck = cmd.isSet("nc");
     const bool profile = cmd.isSet("profile");
+    log_delta::opprf::setBackend(log_delta::opprf::Backend::Custom);
     log_delta::apart_l_p::profile::setEnabled(profile);
 
     if (interSize > numElements) {
