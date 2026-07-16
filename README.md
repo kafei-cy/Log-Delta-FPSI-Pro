@@ -103,6 +103,28 @@ $L_{p}$-only flag:
 
 - `-p`: `p` in the $L_{p}$ metric, default `2`
 
+#### Protocol selectors
+
+Use `-proto 0` to run all protocols in the selected executable.
+
+For `li_apart` and `li_sep`:
+
+| `-proto` | Protocol |
+| :------: | :------- |
+| `1` | `opprf+ecs+sspeqt+ps` |
+| `2` | `opprf+ecs+ps+peqt` |
+| `3` | `opprf+and` |
+| `4` | `soprf+ecss` |
+| `5` | `soprf+and` |
+
+For `lp_apart` and `lp_sep`:
+
+| `-proto` | Protocol |
+| :------: | :------- |
+| `1` | `opprf+ecips+ssifmat+ps` |
+| `2` | `opprf+ecips+ps+ifmat` |
+| `3` | `soprf+ecips` |
+
 ### Automated Test Scripts
 
 Make the shell executable once:
@@ -134,7 +156,7 @@ Default parameter:
 
 ```bash
 #in Log-Delta-FPSI
-./autoTestShell/run_apart_suite.sh
+./autoTestShell/run_apart_suite.sh --d-list 2,3,4
 ```
 
 #### Run a smaller test
@@ -159,9 +181,24 @@ family metric executable protocol mm d delta p time_ms comm_MB matches status
 ```bash
 ./autoTestShell/run_apart_suite.sh \
   --mm-list 8,12,16 \
-  --d-list 2,3,4,6,8,10 \
+  --d-list 2,3,4 \
   --delta-list 16,32,64,128,256 \
   --p-list 1,2 \
   --log-file build/logs/apart_full.log \
   --summary-file build/logs/apart_full.tsv
+```
+
+### WAN Emulation
+
+The benchmarks use local sockets, so Linux `lo` network emulation also affects
+the reported running time. To emulate a WAN setting:
+
+```bash
+sudo tc qdisc add dev lo root netem delay 40ms rate 400Mbit
+```
+
+To restore the default local network:
+
+```bash
+sudo tc qdisc del dev lo root
 ```
