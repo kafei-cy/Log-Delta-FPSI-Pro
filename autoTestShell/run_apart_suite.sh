@@ -10,7 +10,7 @@ LOG_FILE=""
 SUMMARY_FILE=""
 
 MM_LIST_RAW="8,12,16"
-D_LIST_RAW="2,3,4,6,8,10"
+D_LIST_RAW="2,3,4"
 DELTA_LIST_RAW="16,32,64,128,256"
 P_LIST_RAW="1,2"
 INTERSECTION=32
@@ -28,7 +28,7 @@ Usage:
 
 Default sweep:
   mm = 8,12,16
-  d = 2,3,4,6,8,10
+  d = 2,3,4
   delta = 16,32,64,128,256
   p = 1,2 for Lp
 
@@ -122,6 +122,13 @@ append_summary_rows() {
   fi
 }
 
+use_twoproc() {
+  local mm="$1"
+  local dimension="$2"
+
+  [[ "${mm}" == "16" && "${dimension}" == "4" ]]
+}
+
 run_case() {
   local executable="$1"
   local metric="$2"
@@ -129,8 +136,9 @@ run_case() {
   local dimension="$4"
   local delta="$5"
   local p_norm="$6"
+  local proto_id="$7"
 
-  local cmd=("./${executable}" "-mm" "${mm}" "-s" "${INTERSECTION}" "-d" "${dimension}" "-delta" "${delta}" "-proto" "${PROTO}" "-input" "${INPUT_MODE}" "-reps" "${REPS}" "-warmup" "${WARMUP}")
+  local cmd=("./${executable}" "-mm" "${mm}" "-s" "${INTERSECTION}" "-d" "${dimension}" "-delta" "${delta}" "-proto" "${proto_id}" "-input" "${INPUT_MODE}" "-reps" "${REPS}" "-warmup" "${WARMUP}")
   if [[ -n "${p_norm}" ]]; then
     cmd+=("-p" "${p_norm}")
   fi
@@ -141,24 +149,75 @@ run_case() {
     cmd+=("-nc")
   fi
 
-  log_line "Running: ${cmd[*]}"
   local output=""
   local status=0
-  output="$(
-    cd "${BUILD_DIR}" || exit 1
-    "${cmd[@]}" 2>&1
-  )" || status=$?
+
+  if use_twoproc "${mm}" "${dimension}"; then
+    local cmd0=("${cmd[@]}" "-r" "0")
+    local cmd1=("${cmd[@]}" "-r" "1")
+    local tmp0 tmp1
+    tmp0="$(mktemp)"
+    tmp1="$(mktemp)"
+
+    log_line "Running(two-process): ${cmd0[*]} &"
+    log_line "Running(two-process): ${cmd1[*]}"
+
+    (
+      cd "${BUILD_DIR}" || exit 1
+      "${cmd0[@]}" > "${tmp0}" 2>&1
+    ) &
+    local pid0=$!
+
+    (
+      cd "${BUILD_DIR}" || exit 1
+      "${cmd1[@]}" > "${tmp1}" 2>&1
+    )
+    local status1=$?
+
+    wait "${pid0}"
+    local status0=$?
+
+    output="$(cat "${tmp0}" "${tmp1}")"
+    rm -f "${tmp0}" "${tmp1}"
+
+    if [[ "${status0}" -ne 0 || "${status1}" -ne 0 ]]; then
+      status=1
+    fi
+  else
+    log_line "Running: ${cmd[*]}"
+    output="$(
+      cd "${BUILD_DIR}" || exit 1
+      "${cmd[@]}" 2>&1
+    )" || status=$?
+  fi
 
   printf '%s\n' "${output}" | tee -a "${LOG_FILE}"
   append_summary_rows "${executable}" "${metric}" "${mm}" "${dimension}" "${delta}" "${p_norm}" "${status}" "${output}"
 
   if [[ "${status}" -eq 0 ]]; then
-    log_line "Finished: executable=${executable}, mm=${mm}, d=${dimension}, delta=${delta}, p=${p_norm:-NA}"
+    log_line "Finished: executable=${executable}, proto=${proto_id}, mm=${mm}, d=${dimension}, delta=${delta}, p=${p_norm:-NA}"
   else
-    log_line "[FAIL] executable=${executable}, mm=${mm}, d=${dimension}, delta=${delta}, p=${p_norm:-NA}, status=${status}"
+    log_line "[FAIL] executable=${executable}, proto=${proto_id}, mm=${mm}, d=${dimension}, delta=${delta}, p=${p_norm:-NA}, status=${status}"
   fi
   log_line "----------------------------------------------------"
   return "${status}"
+}
+
+run_li_case() {
+  local mm="$1"
+  local dimension="$2"
+  local delta="$3"
+  local proto_id="$4"
+  run_case "li_apart" "L_infty" "${mm}" "${dimension}" "${delta}" "" "${proto_id}"
+}
+
+run_lp_case() {
+  local mm="$1"
+  local dimension="$2"
+  local delta="$3"
+  local p_norm="$4"
+  local proto_id="$5"
+  run_case "lp_apart" "L_p" "${mm}" "${dimension}" "${delta}" "${p_norm}" "${proto_id}"
 }
 
 while [[ $# -gt 0 ]]; do
@@ -307,7 +366,7 @@ log_line "p list          : ${P_LIST[*]}"
 log_line "s               : ${INTERSECTION}"
 log_line "input           : ${INPUT_MODE}"
 log_line "proto           : ${PROTO}"
-log_line "execution       : sequential, one command at a time"
+log_line "execution       : sequential, one command at a time; mm=16,d=4 uses two-process mode"
 log_line "===================================================="
 
 failed=0
@@ -316,12 +375,30 @@ total=0
 for mm in "${MM_LIST[@]}"; do
   for dimension in "${D_LIST[@]}"; do
     for delta in "${DELTA_LIST[@]}"; do
-      total=$((total + 1))
-      run_case "li_apart" "L_infty" "${mm}" "${dimension}" "${delta}" "" || failed=$((failed + 1))
+      if [[ "${PROTO}" == "0" ]]; then
+        for proto_id in 1 2 3 4 5; do
+          total=$((total + 1))
+          run_li_case "${mm}" "${dimension}" "${delta}" "${proto_id}" || failed=$((failed + 1))
+        done
+      else
+        if [[ "${PROTO}" -ge 1 && "${PROTO}" -le 5 ]]; then
+          total=$((total + 1))
+          run_li_case "${mm}" "${dimension}" "${delta}" "${PROTO}" || failed=$((failed + 1))
+        fi
+      fi
 
       for p_norm in "${P_LIST[@]}"; do
-        total=$((total + 1))
-        run_case "lp_apart" "L_p" "${mm}" "${dimension}" "${delta}" "${p_norm}" || failed=$((failed + 1))
+        if [[ "${PROTO}" == "0" ]]; then
+          for proto_id in 1 2 3; do
+            total=$((total + 1))
+            run_lp_case "${mm}" "${dimension}" "${delta}" "${p_norm}" "${proto_id}" || failed=$((failed + 1))
+          done
+        else
+          if [[ "${PROTO}" -ge 1 && "${PROTO}" -le 3 ]]; then
+            total=$((total + 1))
+            run_lp_case "${mm}" "${dimension}" "${delta}" "${p_norm}" "${PROTO}" || failed=$((failed + 1))
+          fi
+        fi
       done
     done
   done

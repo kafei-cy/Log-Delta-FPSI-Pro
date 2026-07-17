@@ -352,6 +352,103 @@ RunResult runOnce(const ProtocolCase &protocol,
     return result;
 }
 
+RunResult runOnceNetwork(const ProtocolCase &protocol,
+                         u32 role,
+                         u32 numElements,
+                         u32 interSize,
+                         u32 dimension,
+                         u32 delta,
+                         u32 pNorm,
+                         InputMode inputMode,
+                         bool checkCorrectness)
+{
+    PreparedInput prepared = makePreparedInput(numElements, interSize, dimension, delta, inputMode);
+    Socket chl = coproto::asioConnect("localhost:" + std::to_string(PORT + 402), role);
+
+    std::vector<u64> output;
+    simulate_soprf::Stats soprfStats;
+    std::vector<u64> &partyInput = role == 0 ? prepared.senderInput : prepared.receiverInput;
+
+    const auto begin = std::chrono::steady_clock::now();
+    if (protocol.soprfFn) {
+        protocol.soprfFn(role, numElements, numElements, dimension, delta, pNorm, partyInput, chl, output, &soprfStats);
+    } else {
+        protocol.fn(role, numElements, numElements, dimension, delta, pNorm, partyInput, chl, output);
+    }
+    const auto end = std::chrono::steady_clock::now();
+    coproto::sync_wait(chl.flush());
+
+    double rawMilliseconds = std::chrono::duration<double, std::milli>(end - begin).count();
+    double rawMegabytes = (chl.bytesSent() + chl.bytesReceived()) / 1024.0 / 1024.0;
+    double measuredSoprfMs = protocol.soprfFn ? soprfStats.elapsedMs() : 0.0;
+    double measuredSoprfMb = protocol.soprfFn ? soprfStats.bytes() / 1024.0 / 1024.0 : 0.0;
+    u64 totalOps = protocol.soprfFn ? soprfStats.slots : 0;
+
+    if (role == 0) {
+        coproto::sync_wait(chl.send(rawMilliseconds));
+        coproto::sync_wait(chl.send(rawMegabytes));
+        coproto::sync_wait(chl.send(measuredSoprfMs));
+        coproto::sync_wait(chl.send(measuredSoprfMb));
+        coproto::sync_wait(chl.send(totalOps));
+        coproto::sync_wait(chl.flush());
+    } else {
+        double peerRawMilliseconds = 0;
+        double peerRawMegabytes = 0;
+        double peerMeasuredSoprfMs = 0;
+        double peerMeasuredSoprfMb = 0;
+        u64 peerTotalOps = 0;
+        coproto::sync_wait(chl.recv(peerRawMilliseconds));
+        coproto::sync_wait(chl.recv(peerRawMegabytes));
+        coproto::sync_wait(chl.recv(peerMeasuredSoprfMs));
+        coproto::sync_wait(chl.recv(peerMeasuredSoprfMb));
+        coproto::sync_wait(chl.recv(peerTotalOps));
+
+        rawMilliseconds = std::max(rawMilliseconds, peerRawMilliseconds);
+        rawMegabytes = (rawMegabytes + peerRawMegabytes) / 2.0;
+        measuredSoprfMs = std::max(measuredSoprfMs, peerMeasuredSoprfMs);
+        measuredSoprfMb = (measuredSoprfMb + peerMeasuredSoprfMb) / 2.0;
+        totalOps = std::max(totalOps, peerTotalOps);
+    }
+
+    RunResult result;
+    result.rawMilliseconds = rawMilliseconds;
+    result.rawMegabytes = rawMegabytes;
+    result.milliseconds = result.rawMilliseconds;
+    result.megabytes = result.rawMegabytes;
+
+    if (protocol.soprfFn) {
+        const double theorySoprfMs = static_cast<double>(totalOps) * 7.1 / 1000.0;
+        const double theorySoprfMb = (static_cast<double>(totalOps) * 1174.0 / 8.0) / 1024.0 / 1024.0;
+
+        result.soprfSlots = totalOps;
+        result.measuredSoprfMilliseconds = measuredSoprfMs;
+        result.measuredSoprfMegabytes = measuredSoprfMb;
+        result.theorySoprfMilliseconds = theorySoprfMs;
+        result.theorySoprfMegabytes = theorySoprfMb;
+        result.milliseconds = std::max(0.0, result.rawMilliseconds - measuredSoprfMs) + theorySoprfMs;
+        result.megabytes = std::max(0.0, result.rawMegabytes - measuredSoprfMb) + theorySoprfMb;
+    }
+
+    std::vector<u64> observedValues = nonAbortOutputValues(output);
+    result.matches = observedValues.size();
+
+    coproto::sync_wait(chl.close());
+
+    if (checkCorrectness && role == 1) {
+        std::vector<u64> expectedValues = prepared.expectedOutputValues;
+        std::sort(expectedValues.begin(), expectedValues.end());
+        std::sort(observedValues.begin(), observedValues.end());
+        if (observedValues != expectedValues) {
+            throw std::runtime_error(std::string(protocol.name) + " mismatch in " +
+                                     inputModeName(inputMode) + " mode: expected " +
+                                     std::to_string(expectedValues.size()) + " matches, got " +
+                                     std::to_string(observedValues.size()));
+        }
+    }
+
+    return result;
+}
+
 const std::vector<ProtocolCase> &protocolCases()
 {
     static const std::vector<ProtocolCase> cases = {
@@ -381,6 +478,8 @@ int main(int argc, char **argv)
     const InputMode inputMode = parseInputMode(cmd.getOr("input", std::string("exact")));
     const bool noCheck = cmd.isSet("nc");
     const bool profile = cmd.isSet("profile");
+    const bool twoProcessMode = cmd.isSet("r");
+    const u32 role = cmd.getOr("r", 0);
     log_delta::opprf::setBackend(log_delta::opprf::Backend::Custom);
     log_delta::apart_l_p::profile::setEnabled(profile);
 
@@ -392,6 +491,14 @@ int main(int argc, char **argv)
         std::cerr << "Invalid parameters: -p must be >= 1." << std::endl;
         return 1;
     }
+    if (twoProcessMode && role > 1) {
+        std::cerr << "Invalid parameters: -r must be 0 or 1." << std::endl;
+        return 1;
+    }
+    if (twoProcessMode && selectedProtocol == 0) {
+        std::cerr << "Two-process mode requires a single -proto value: 1/2/3." << std::endl;
+        return 1;
+    }
 
     std::cout << "apart L_p protocols" << std::endl;
     std::cout << "m=" << numElements
@@ -400,6 +507,9 @@ int main(int argc, char **argv)
               << ", delta=" << delta
               << ", p=" << pNorm
               << ", input=" << inputModeName(inputMode)
+              << (twoProcessMode ? ", mode=two-process" : ", mode=makePair")
+              << (twoProcessMode ? ", role=" : "")
+              << (twoProcessMode ? std::to_string(role) : "")
               << ", reps=" << reps
               << ", warmup=" << warmup
               << ", profile=" << (profile ? 1 : 0) << std::endl;
@@ -411,6 +521,36 @@ int main(int argc, char **argv)
         }
 
         ranAny = true;
+        if (twoProcessMode) {
+            for (u32 i = 0; i < warmup; ++i) {
+                runOnceNetwork(protocol, role, numElements, interSize, dimension, delta, pNorm, inputMode, !noCheck);
+            }
+
+            double totalMs = 0;
+            double totalMb = 0;
+            u64 lastMatches = 0;
+            for (u32 i = 0; i < reps; ++i) {
+                RunResult result = runOnceNetwork(protocol, role, numElements, interSize, dimension, delta, pNorm, inputMode, !noCheck);
+                totalMs += result.milliseconds;
+                totalMb += result.megabytes;
+                lastMatches = result.matches;
+            }
+
+            if (role == 1) {
+                std::cout << std::fixed << std::setprecision(3)
+                          << protocol.name
+                          << " time_ms=" << (totalMs / reps)
+                          << " comm_MB=" << (totalMb / reps)
+                          << " matches=" << lastMatches;
+
+                if (!noCheck) {
+                    std::cout << " [SUCCESS]";
+                }
+                std::cout << std::endl;
+            }
+            continue;
+        }
+
         for (u32 i = 0; i < warmup; ++i) {
             runOnce(protocol, numElements, interSize, dimension, delta, pNorm, inputMode, !noCheck);
         }
