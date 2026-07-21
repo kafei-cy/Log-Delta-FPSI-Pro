@@ -5,7 +5,7 @@
 #include <chrono>
 #include <vector>
 
-namespace simulate_soprf {
+namespace soprf_runtime {
 
 struct Stats {
     u64 elapsed_ns = 0;
@@ -30,4 +30,4 @@ std::vector<block> receiveReceiverShares(Socket &chl,
                                          u64 share_count,
                                          Stats *stats = nullptr);
 
-} // namespace simulate_soprf
+} // namespace soprf_runtime

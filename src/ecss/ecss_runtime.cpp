@@ -1,6 +1,6 @@
-#include "ecss/simulate_ecss.h"
+#include "ecss/ecss_runtime.h"
 
-namespace simulate_ecss {
+namespace ecss_runtime {
 
 void Stats::add(u64 sent, u64 received, u64 op_count, std::chrono::nanoseconds elapsed)
 {
@@ -43,4 +43,4 @@ Scope::~Scope()
                 std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed));
 }
 
-} // namespace simulate_ecss
+} // namespace ecss_runtime

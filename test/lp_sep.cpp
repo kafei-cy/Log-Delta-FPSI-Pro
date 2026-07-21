@@ -28,7 +28,7 @@ const block kSenderSeed = block(0x13579bdf2468ace0, 0x1020304050607080);
 const block kReceiverSeed = block(0xfedcba9876543210, 0x8877665544332211);
 const block kAbortBlock = block(23456789, 12345678);
 
-using ProtocolFn = void (*)(u32, u32, u32, u32, u32, u32, std::vector<u64> &, Socket &, std::vector<u64> &, u64 &, simulate_soprf::Stats *, simulate_ecss::Stats *);
+using ProtocolFn = void (*)(u32, u32, u32, u32, u32, u32, std::vector<u64> &, Socket &, std::vector<u64> &, u64 &, soprf_runtime::Stats *, ecss_runtime::Stats *);
 
 struct ProtocolCase {
     u32 id;
@@ -257,10 +257,10 @@ RunResult runOnce(const ProtocolCase &protocol,
     std::vector<u64> receiverOutput;
     u64 senderSoprfNum = 0;
     u64 receiverSoprfNum = 0;
-    simulate_soprf::Stats senderSoprfStats;
-    simulate_soprf::Stats receiverSoprfStats;
-    simulate_ecss::Stats senderEcssStats;
-    simulate_ecss::Stats receiverEcssStats;
+    soprf_runtime::Stats senderSoprfStats;
+    soprf_runtime::Stats receiverSoprfStats;
+    ecss_runtime::Stats senderEcssStats;
+    ecss_runtime::Stats receiverEcssStats;
     std::exception_ptr senderError;
     std::exception_ptr receiverError;
 
@@ -302,7 +302,7 @@ RunResult runOnce(const ProtocolCase &protocol,
     const bool useSparsePrefix = sep_lp::useSparsePrefix();
     const u32 dIdgPrefixesSize = useSparsePrefix ? prefix_sparse_size(delta) : fullPrefixSize(delta);
     const u32 outerPrefixesSize = sep_lp::coordinatePrefixSize(delta);
-    // Only dIDG's simulated sOPRF uses the half-cost theory shortcut.
+    // Only dIDG's sOPRF metric uses the half-cost shortcut.
     const u64 fallbackDIdgSenderSoprfSlots = static_cast<u64>(numElements) * dimension * dIdgPrefixesSize;
     const u64 dIdgSenderSoprfSlots =
         (localMapDIDG && measuredEcssOps != 0) ? measuredEcssOps : fallbackDIdgSenderSoprfSlots;
@@ -368,8 +368,8 @@ RunResult runOnce(const ProtocolCase &protocol,
 RunResult finishResult(const ProtocolCase &protocol,
                        double rawMilliseconds,
                        double rawMegabytes,
-                       const simulate_soprf::Stats &soprfStats,
-                       const simulate_ecss::Stats &ecssStats,
+                       const soprf_runtime::Stats &soprfStats,
+                       const ecss_runtime::Stats &ecssStats,
                        u32 numElements,
                        u32 dimension,
                        u32 delta,
@@ -461,8 +461,8 @@ RunResult runOnceNetwork(const ProtocolCase &protocol,
 
     std::vector<u64> output;
     u64 receiverSoprfNum = 0;
-    simulate_soprf::Stats soprfStats;
-    simulate_ecss::Stats ecssStats;
+    soprf_runtime::Stats soprfStats;
+    ecss_runtime::Stats ecssStats;
     std::vector<u64> &partyInput = role == 0 ? prepared.senderInput : prepared.receiverInput;
 
     const auto begin = std::chrono::steady_clock::now();

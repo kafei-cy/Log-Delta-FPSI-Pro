@@ -2,7 +2,7 @@
 
 using namespace oc;
 
-void L_Infty_FPSI_separate(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats)
+void L_Infty_FPSI_separate(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num, soprf_runtime::Stats *soprf_stats, ecss_runtime::Stats *ecss_stats)
 {
     PRNG prng(sysRandomSeed());
     u32 numBins;

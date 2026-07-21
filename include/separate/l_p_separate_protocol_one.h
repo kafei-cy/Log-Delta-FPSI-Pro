@@ -22,4 +22,4 @@
 
  //use dIDG
 //use opprf + ecips, first ssIFmat then PS
-void L_P_FPSI_separate(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, u32 p_norm, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num, simulate_soprf::Stats *soprf_stats = nullptr, simulate_ecss::Stats *ecss_stats = nullptr);
+void L_P_FPSI_separate(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, u32 p_norm, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, u64 &receiver_soprf_num, soprf_runtime::Stats *soprf_stats = nullptr, ecss_runtime::Stats *ecss_stats = nullptr);

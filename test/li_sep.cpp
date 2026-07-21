@@ -27,7 +27,7 @@ const block kSenderSeed = block(0x13579bdf2468ace0, 0x1020304050607080);
 const block kReceiverSeed = block(0xfedcba9876543210, 0x8877665544332211);
 const block kAbortBlock = block(23456789, 12345678);
 
-using ProtocolFn = void (*)(u32, u32, u32, u32, u32, std::vector<u64> &, Socket &, std::vector<u64> &, u64 &, simulate_soprf::Stats *, simulate_ecss::Stats *);
+using ProtocolFn = void (*)(u32, u32, u32, u32, u32, std::vector<u64> &, Socket &, std::vector<u64> &, u64 &, soprf_runtime::Stats *, ecss_runtime::Stats *);
 
 struct ProtocolCase {
     u32 id;
@@ -286,10 +286,10 @@ RunResult runOnce(const ProtocolCase &protocol,
     std::vector<u64> receiverOutput;
     u64 senderSoprfNum = 0;
     u64 receiverSoprfNum = 0;
-    simulate_soprf::Stats senderSoprfStats;
-    simulate_soprf::Stats receiverSoprfStats;
-    simulate_ecss::Stats senderEcssStats;
-    simulate_ecss::Stats receiverEcssStats;
+    soprf_runtime::Stats senderSoprfStats;
+    soprf_runtime::Stats receiverSoprfStats;
+    ecss_runtime::Stats senderEcssStats;
+    ecss_runtime::Stats receiverEcssStats;
     std::exception_ptr senderError;
     std::exception_ptr receiverError;
 
@@ -330,7 +330,7 @@ RunResult runOnce(const ProtocolCase &protocol,
     const bool localMapDIDG = currentDIDGMode() == DIdgMode::LocalMap;
     const u32 dIdgPrefixesSize = localMapDIDG ? prefix_sparse_size(delta) : fullPrefixSize(delta);
     const u32 outerPrefixesSize = prefix_sparse_size(delta);
-    // Only dIDG's simulated sOPRF uses the half-cost theory shortcut.
+    // Only dIDG's sOPRF metric uses the half-cost shortcut.
     const u64 fallbackDIdgSenderSoprfSlots = static_cast<u64>(numElements) * dimension * dIdgPrefixesSize;
     const u64 dIdgSenderSoprfSlots =
         (localMapDIDG && measuredEcssOps != 0) ? measuredEcssOps : fallbackDIdgSenderSoprfSlots;

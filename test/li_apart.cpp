@@ -29,7 +29,7 @@ const block kReceiverSeed = block(0xfedcba9876543210, 0x8877665544332211);
 const block kAbortBlock = block(23456789, 12345678);
 
 using ProtocolFn = void (*)(u32, u32, u32, u32, u32, std::vector<u64> &, Socket &, std::vector<u64> &);
-using SoprfProtocolFn = void (*)(u32, u32, u32, u32, u32, std::vector<u64> &, Socket &, std::vector<u64> &, simulate_soprf::Stats *);
+using SoprfProtocolFn = void (*)(u32, u32, u32, u32, u32, std::vector<u64> &, Socket &, std::vector<u64> &, soprf_runtime::Stats *);
 
 struct ProtocolCase {
     u32 id;
@@ -262,8 +262,8 @@ RunResult runOnce(const ProtocolCase &protocol,
 
     std::vector<u64> senderOutput;
     std::vector<u64> receiverOutput;
-    simulate_soprf::Stats senderSoprfStats;
-    simulate_soprf::Stats receiverSoprfStats;
+    soprf_runtime::Stats senderSoprfStats;
+    soprf_runtime::Stats receiverSoprfStats;
     std::exception_ptr senderError;
     std::exception_ptr receiverError;
 
@@ -360,7 +360,7 @@ RunResult runOnceNetwork(const ProtocolCase &protocol,
     Socket chl = coproto::asioConnect("localhost:" + std::to_string(PORT + 401), role);
 
     std::vector<u64> output;
-    simulate_soprf::Stats soprfStats;
+    soprf_runtime::Stats soprfStats;
     std::vector<u64> &partyInput = role == 0 ? prepared.senderInput : prepared.receiverInput;
 
     const auto begin = std::chrono::steady_clock::now();

@@ -5,7 +5,7 @@
 using namespace oc;
 namespace li_profile = log_delta::apart_l_infty::profile;
 
-void L_Infty_FPSI_Five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, simulate_soprf::Stats *soprf_stats)
+void L_Infty_FPSI_Five(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, soprf_runtime::Stats *soprf_stats)
 {
     li_profile::PhaseTrace trace("li_apart_soprf_and", idx);
     PRNG prng(sysRandomSeed());

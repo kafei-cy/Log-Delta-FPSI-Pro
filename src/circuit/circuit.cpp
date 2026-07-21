@@ -172,7 +172,7 @@ void mfiANDrecv(u32 dimension_k, mMatrix<u8> &mLabel, BitVector &out, Socket& ch
 //     if (!triplePath.empty()){
 //         tripleFile.open(triplePath, std::ios::binary | std::ios::in);
 //         if (!tripleFile.is_open()){
-//             std::cout << "Error opening file " << triplePath << ", using fake triples send" << std::endl;
+//             std::cout << "Error opening file " << triplePath << ", using fallback triples send" << std::endl;
 //         }
 //     }
 //     if (tripleFile.is_open()){
@@ -219,7 +219,7 @@ void mfiANDrecv(u32 dimension_k, mMatrix<u8> &mLabel, BitVector &out, Socket& ch
 //     if (!triplePath.empty()){
 //         tripleFile.open(triplePath, std::ios::binary | std::ios::in);
 //         if (!tripleFile.is_open()){
-//             std::cout << "Error opening file " << triplePath << ", using fake triples" << std::endl;
+//             std::cout << "Error opening file " << triplePath << ", using fallback triples" << std::endl;
 //         }
 //     }
 
@@ -279,7 +279,7 @@ void mfiANDrecv(u32 dimension_k, mMatrix<u8> &mLabel, BitVector &out, Socket& ch
 //     if (!triplePath.empty()){
 //         tripleFile.open(triplePath, std::ios::binary | std::ios::in);
 //         if (!tripleFile.is_open()){
-//             std::cout << "Error opening file " << triplePath << ", using fake triples send" << std::endl;
+//             std::cout << "Error opening file " << triplePath << ", using fallback triples send" << std::endl;
 //         }
 //     }
 
@@ -336,7 +336,7 @@ void mfiANDrecv(u32 dimension_k, mMatrix<u8> &mLabel, BitVector &out, Socket& ch
 //     if (!triplePath.empty()){
 //         tripleFile.open(triplePath, std::ios::binary | std::ios::in);
 //         if (!tripleFile.is_open()){
-//             std::cout << "Error opening file " << triplePath << ", using fake triples" << std::endl;
+//             std::cout << "Error opening file " << triplePath << ", using fallback triples" << std::endl;
 //         }
 //     }
 

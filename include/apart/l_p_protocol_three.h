@@ -12,7 +12,7 @@
 #include "ot/simple_silent_ot.h"
 #include "apart/l_p_tools.h"
 #include "interval_fuzzy_matching/ss_ifmat.h"
-#include "soprf/simulate_soprf.h"
+#include "soprf/soprf_runtime.h"
 
 /**
  * Helper: Reorder Data Layout for ECIPS
@@ -21,4 +21,4 @@
  */
 
 //use soprf + ecips
-void L_P_FPSI_three(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, u32 p_norm, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, simulate_soprf::Stats *soprf_stats = nullptr);
+void L_P_FPSI_three(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, u32 p_norm, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, soprf_runtime::Stats *soprf_stats = nullptr);

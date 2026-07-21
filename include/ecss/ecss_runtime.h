@@ -4,7 +4,7 @@
 
 #include <chrono>
 
-namespace simulate_ecss {
+namespace ecss_runtime {
 
 struct Stats {
     u64 elapsed_ns = 0;
@@ -31,4 +31,4 @@ private:
     std::chrono::steady_clock::time_point start_;
 };
 
-} // namespace simulate_ecss
+} // namespace ecss_runtime

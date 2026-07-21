@@ -11,8 +11,8 @@
 #include "shuffle/ShuffleU8.h"
 #include "ot/simple_silent_ot.h"
 #include "peqt/peqt.h"
-#include "soprf/simulate_soprf.h"
+#include "soprf/soprf_runtime.h"
 
 
 //use sOPRF + ECSS
-void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, simulate_soprf::Stats *soprf_stats = nullptr);
+void L_Infty_FPSI_Four(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, soprf_runtime::Stats *soprf_stats = nullptr);

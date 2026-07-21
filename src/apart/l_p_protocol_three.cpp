@@ -6,7 +6,7 @@ using namespace oc;
 namespace lp_profile = log_delta::apart_l_p::profile;
 
 
-void L_P_FPSI_three(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, u32 p_norm, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, simulate_soprf::Stats *soprf_stats)
+void L_P_FPSI_three(u32 idx, u32 numElements_n, u32 numElements_m, u32 dimension, u32 delta, u32 p_norm, std::vector<u64> &input, Socket &chl, std::vector<u64> &output, soprf_runtime::Stats *soprf_stats)
 {
     PRNG prng(sysRandomSeed());
     u32 numBins;

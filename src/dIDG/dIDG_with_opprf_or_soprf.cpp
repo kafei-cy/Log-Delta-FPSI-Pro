@@ -210,7 +210,7 @@ LocalMapBuildResult buildReceiverLocalMapDIDG(u32 numElements_n,
 void sendLocalMapTable(Socket &chl,
                        const KeyValueTable &table,
                        u64 ecss_ops,
-                       simulate_ecss::Stats *ecss_stats)
+                       ecss_runtime::Stats *ecss_stats)
 {
     std::vector<block> keys;
     std::vector<block> values;
@@ -221,7 +221,7 @@ void sendLocalMapTable(Socket &chl,
         values.push_back(entry.second);
     }
 
-    simulate_ecss::Scope scope(chl, ecss_stats, ecss_ops);
+    ecss_runtime::Scope scope(chl, ecss_stats, ecss_ops);
     const u64 table_size = keys.size();
     coproto::sync_wait(chl.send(table_size));
     coproto::sync_wait(chl.send(keys));
@@ -230,9 +230,9 @@ void sendLocalMapTable(Socket &chl,
 
 KeyValueTable recvLocalMapTable(Socket &chl,
                                 u64 ecss_ops,
-                                simulate_ecss::Stats *ecss_stats)
+                                ecss_runtime::Stats *ecss_stats)
 {
-    simulate_ecss::Scope scope(chl, ecss_stats, ecss_ops);
+    ecss_runtime::Scope scope(chl, ecss_stats, ecss_ops);
 
     u64 table_size = 0;
     coproto::sync_wait(chl.recv(table_size));
@@ -256,7 +256,7 @@ void dIDGLocalMapSender(u32 numElements_m,
                         Socket &chl,
                         std::vector<u64> &input_set,
                         std::vector<block> &id_Q,
-                        simulate_ecss::Stats *ecss_stats,
+                        ecss_runtime::Stats *ecss_stats,
                         bool use_sparse_prefix)
 {
     PRNG prng(sysRandomSeed());
@@ -305,7 +305,7 @@ void dIDGLocalMapReceiver(u32 numElements_m,
                           std::vector<u64> &input_set,
                           std::vector<block> &id_W,
                           u64 &receiver_soprf_num,
-                          simulate_ecss::Stats *ecss_stats,
+                          ecss_runtime::Stats *ecss_stats,
                           bool use_sparse_prefix)
 {
     LocalMapBuildResult local_map =
@@ -325,8 +325,8 @@ void buildDIDGIdsSender(u32 numElements_m,
                         Socket &chl,
                         std::vector<u64> &input_set,
                         std::vector<block> &id_Q,
-                        simulate_soprf::Stats *soprf_stats,
-                        simulate_ecss::Stats *ecss_stats,
+                        soprf_runtime::Stats *soprf_stats,
+                        ecss_runtime::Stats *ecss_stats,
                         bool use_sparse_prefix)
 {
     if (currentDIDGMode() == DIdgMode::LocalMap) {
@@ -344,8 +344,8 @@ void buildDIDGIdsReceiver(u32 numElements_m,
                           std::vector<u64> &input_set,
                           std::vector<block> &id_W,
                           u64 &receiver_soprf_num,
-                          simulate_soprf::Stats *soprf_stats,
-                          simulate_ecss::Stats *ecss_stats,
+                          soprf_runtime::Stats *soprf_stats,
+                          ecss_runtime::Stats *ecss_stats,
                           bool use_sparse_prefix)
 {
     if (currentDIDGMode() == DIdgMode::LocalMap) {
@@ -510,7 +510,7 @@ u32 dIDGNumBins(u32 numElements_m)
     return oc::CuckooIndex<>::selectParams(numElements_m, ssp, 0, 3).numBins();
 }
 
-std::vector<block> sender_dIDG_with_opprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, bool use_sparse_prefix, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats){
+std::vector<block> sender_dIDG_with_opprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, bool use_sparse_prefix, soprf_runtime::Stats *soprf_stats, ecss_runtime::Stats *ecss_stats){
 
     assert(numElements_m * dimension  == input_set.size());
 
@@ -610,7 +610,7 @@ std::vector<block> sender_dIDG_with_opprf(u32 numElements_m, u32 numElements_n, 
 
 }
 
-std::vector<block> receiver_dIDG_with_opprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, u64 &receiver_soprf_num, bool fill_simple_item_index, bool use_sparse_prefix, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats){
+std::vector<block> receiver_dIDG_with_opprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, u64 &receiver_soprf_num, bool fill_simple_item_index, bool use_sparse_prefix, soprf_runtime::Stats *soprf_stats, ecss_runtime::Stats *ecss_stats){
 
     assert(numElements_n * dimension  == input_set.size());
     //get numBins
@@ -733,7 +733,7 @@ std::vector<block> receiver_dIDG_with_opprf(u32 numElements_m, u32 numElements_n
 
 
 
-std::vector<block> sender_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, bool use_sparse_prefix, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats){
+std::vector<block> sender_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, bool use_sparse_prefix, soprf_runtime::Stats *soprf_stats, ecss_runtime::Stats *ecss_stats){
 
     assert(numElements_m * dimension  == input_set.size());
 
@@ -808,7 +808,7 @@ std::vector<block> sender_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, 
 
                 for (u32 p = prefixes.size(); p < prefixes_size; ++p) {
                     const u64 slot = slot_base + p;
-                    sender_slot_keys[slot] = simulate_soprf::dummyKey(slot, i * dimension + k);
+                    sender_slot_keys[slot] = soprf_runtime::dummyKey(slot, i * dimension + k);
                 }
             }
         } else {
@@ -816,15 +816,15 @@ std::vector<block> sender_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, 
                 const u64 slot_base = (static_cast<u64>(i) * dimension + k) * prefixes_size;
                 for (u32 p = 0; p < prefixes_size; ++p) {
                     const u64 slot = slot_base + p;
-                    sender_slot_keys[slot] = simulate_soprf::dummyKey(slot, i * dimension + k);
+                    sender_slot_keys[slot] = soprf_runtime::dummyKey(slot, i * dimension + k);
                 }
             }
         }
     }
 
-    //get f_0_jkv, use simulated soprf, sender as soprf's receiver
+    // get f_0_jkv, sender as sOPRF receiver
     std::vector<block> sender_soprf_output;
-    simulate_soprf::sendReceiverShares(chl, sender_slot_keys, sender_soprf_output, soprf_stats);
+    soprf_runtime::sendReceiverShares(chl, sender_slot_keys, sender_soprf_output, soprf_stats);
 
 
     //get sender okvs input (sender as okvs's receiver)
@@ -878,7 +878,7 @@ std::vector<block> sender_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, 
     return total_r;
 }
 
-std::vector<block> receiver_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, u64 &receiver_soprf_num, bool fill_simple_item_index, bool use_sparse_prefix, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats){
+std::vector<block> receiver_dIDG_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, u64 &receiver_soprf_num, bool fill_simple_item_index, bool use_sparse_prefix, soprf_runtime::Stats *soprf_stats, ecss_runtime::Stats *ecss_stats){
 
     assert(numElements_n * dimension  == input_set.size());
     //get numBins
@@ -972,7 +972,7 @@ std::vector<block> receiver_dIDG_with_soprf(u32 numElements_m, u32 numElements_n
                 for (u32 t = 0; t < prefix_size; ++t)
                 {
                     block final_key = key_builder.hashLiPrefix(prefix_entry.prefixes[t]);
-                    insertStrict(soprf_table, final_key, simulate_soprf::value(final_key, 1));
+                    insertStrict(soprf_table, final_key, soprf_runtime::value(final_key, 1));
                 }
             }
 
@@ -986,7 +986,7 @@ std::vector<block> receiver_dIDG_with_soprf(u32 numElements_m, u32 numElements_n
     u32 prefixes_size = use_sparse_prefix ? prefix_sparse_size(delta) : (std::floor(std::log2(2 * delta + 1)) + 1);
     u64 total_r_size = static_cast<u64>(numBins) * dimension * prefixes_size;
     //get f_1_j,k,v
-    std::vector<block> receiver_soprf_output = simulate_soprf::receiveReceiverShares(chl, total_r_size, soprf_stats);
+    std::vector<block> receiver_soprf_output = soprf_runtime::receiveReceiverShares(chl, total_r_size, soprf_stats);
 
     for (u64 i = 0; i < receiver_soprf_output.size(); i++)
     {
@@ -1023,7 +1023,7 @@ std::vector<block> receiver_dIDG_with_soprf(u32 numElements_m, u32 numElements_n
 }
 
 
-std::vector<block> sender_dIDG_with_opprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, bool use_sparse_prefix, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats){
+std::vector<block> sender_dIDG_with_opprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, bool use_sparse_prefix, soprf_runtime::Stats *soprf_stats, ecss_runtime::Stats *ecss_stats){
 
     assert(numElements_m * dimension  == input_set.size());
 
@@ -1141,7 +1141,7 @@ std::vector<block> sender_dIDG_with_opprf_lp(u32 numElements_m, u32 numElements_
 
 }
 
-std::vector<block> receiver_dIDG_with_opprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, u64 &receiver_soprf_num, bool fill_simple_item_index, bool use_sparse_prefix, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats){
+std::vector<block> receiver_dIDG_with_opprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, u64 &receiver_soprf_num, bool fill_simple_item_index, bool use_sparse_prefix, soprf_runtime::Stats *soprf_stats, ecss_runtime::Stats *ecss_stats){
 
     assert(numElements_n * dimension  == input_set.size());
     //get numBins
@@ -1304,7 +1304,7 @@ std::vector<block> receiver_dIDG_with_opprf_lp(u32 numElements_m, u32 numElement
 }
 
 
-std::vector<block> sender_dIDG_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, bool use_sparse_prefix, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats){
+std::vector<block> sender_dIDG_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, bool use_sparse_prefix, soprf_runtime::Stats *soprf_stats, ecss_runtime::Stats *ecss_stats){
 
     assert(numElements_m * dimension  == input_set.size());
 
@@ -1411,7 +1411,7 @@ std::vector<block> sender_dIDG_with_soprf_lp(u32 numElements_m, u32 numElements_
                         {
                             u64 slot = vec_idx * prefixes_size * num_components +
                                        static_cast<u64>(p) * num_components + (h - 1);
-                            sender_slot_keys[slot] = simulate_soprf::dummyKey(slot, i);
+                            sender_slot_keys[slot] = soprf_runtime::dummyKey(slot, i);
                         }
                     }
                 }
@@ -1430,7 +1430,7 @@ std::vector<block> sender_dIDG_with_soprf_lp(u32 numElements_m, u32 numElements_
                         {
                             u64 slot = vec_idx * prefixes_size * num_components +
                                        static_cast<u64>(p) * num_components + (h - 1);
-                            sender_slot_keys[slot] = simulate_soprf::dummyKey(slot, i);
+                            sender_slot_keys[slot] = soprf_runtime::dummyKey(slot, i);
                         }
                     }
                 }
@@ -1441,7 +1441,7 @@ std::vector<block> sender_dIDG_with_soprf_lp(u32 numElements_m, u32 numElements_
     //as soprf's receiver
     //get f_0_j_alpha_k_v_h, h \in {1, 2 ... p_norm + 1}
     std::vector<block> sender_soprf_output;
-    simulate_soprf::sendReceiverShares(chl, sender_slot_keys, sender_soprf_output, soprf_stats);
+    soprf_runtime::sendReceiverShares(chl, sender_slot_keys, sender_soprf_output, soprf_stats);
 
 
     //get sender okvs input (sender as okvs's receiver)
@@ -1481,7 +1481,7 @@ std::vector<block> sender_dIDG_with_soprf_lp(u32 numElements_m, u32 numElements_
     return total_r;
 }
 
-std::vector<block> receiver_dIDG_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, u64 &receiver_soprf_num, bool fill_simple_item_index, bool use_sparse_prefix, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats){
+std::vector<block> receiver_dIDG_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, u64 &receiver_soprf_num, bool fill_simple_item_index, bool use_sparse_prefix, soprf_runtime::Stats *soprf_stats, ecss_runtime::Stats *ecss_stats){
 
     assert(numElements_n * dimension  == input_set.size());
     //get numBins
@@ -1610,7 +1610,7 @@ std::vector<block> receiver_dIDG_with_soprf_lp(u32 numElements_m, u32 numElement
                             block final_key = key_builder.hashLpPrefix(component_states[h - 1], prefix_blk);
 
                             soprf_keys.push_back(final_key);
-                            soprf_values.push_back(final_val + simulate_soprf::value(final_key, 1));
+                            soprf_values.push_back(final_val + soprf_runtime::value(final_key, 1));
 
                             soprf_real_key_size++;
                         }
@@ -1634,7 +1634,7 @@ std::vector<block> receiver_dIDG_with_soprf_lp(u32 numElements_m, u32 numElement
         : static_cast<u32>(std::floor(std::log2(2 * delta / 2 + 1)) + 1);
     u64 total_r_size = static_cast<u64>(numBins) * 2 * dimension * prefixes_size * num_components;
     //get f_1_j,sigam,k,v,h
-    std::vector<block> receiver_soprf_output = simulate_soprf::receiveReceiverShares(chl, total_r_size, soprf_stats);
+    std::vector<block> receiver_soprf_output = soprf_runtime::receiveReceiverShares(chl, total_r_size, soprf_stats);
 
     for (u64 i = 0; i < receiver_soprf_output.size(); i++)
     {

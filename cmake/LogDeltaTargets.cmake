@@ -5,7 +5,7 @@ set(LOG_DELTA_COMPONENT_SOURCES
     src/circuit/circuit.cpp
     src/common/hash.cpp
     src/ecss/ecss.cpp
-    src/ecss/simulate_ecss.cpp
+    src/ecss/ecss_runtime.cpp
     src/interval_fuzzy_matching/ss_ifmat.cpp
     src/okvs_up/okvs_up.cpp
     src/opprf/opprf.cpp
@@ -19,7 +19,7 @@ set(LOG_DELTA_COMPONENT_SOURCES
     src/shuffle/ShuffleU8.cpp
     src/shuffle/Shuffle_block.cpp
     src/shuffle/separate_shuffle.cpp
-    src/soprf/simulate_soprf.cpp
+    src/soprf/soprf_runtime.cpp
     src/spatial_hash/spatial_hash_u64.cpp
 )
 

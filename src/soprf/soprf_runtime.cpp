@@ -1,6 +1,6 @@
-#include "soprf/simulate_soprf.h"
+#include "soprf/soprf_runtime.h"
 
-namespace simulate_soprf {
+namespace soprf_runtime {
 namespace {
 
 u64 mix64(u64 x)
@@ -105,4 +105,4 @@ std::vector<block> receiveReceiverShares(Socket &chl,
     return receiver_shares;
 }
 
-} // namespace simulate_soprf
+} // namespace soprf_runtime

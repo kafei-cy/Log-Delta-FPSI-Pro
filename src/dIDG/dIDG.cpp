@@ -20,7 +20,7 @@ block dIDGPrefixKey(u64 dimension_index, const block &prefix)
 
 class SoprfStatsScope {
 public:
-    SoprfStatsScope(Socket &chl, simulate_soprf::Stats *stats, u64 slots)
+    SoprfStatsScope(Socket &chl, soprf_runtime::Stats *stats, u64 slots)
         : chl_(chl),
           stats_(stats),
           slots_(slots),
@@ -45,14 +45,14 @@ public:
 
 private:
     Socket &chl_;
-    simulate_soprf::Stats *stats_;
+    soprf_runtime::Stats *stats_;
     u64 slots_;
     u64 sent_before_;
     u64 recv_before_;
     std::chrono::steady_clock::time_point start_;
 };
 
-void addLocalSoprfStats(simulate_soprf::Stats *stats,
+void addLocalSoprfStats(soprf_runtime::Stats *stats,
                         u64 slots,
                         std::chrono::steady_clock::time_point start)
 {
@@ -81,7 +81,7 @@ void flattenPrefixShares(const std::vector<std::vector<block>> &shares,
     }
 }
 
-void sendPrefixShares(Socket &chl, const std::vector<std::vector<block>> &shares, simulate_soprf::Stats *stats)
+void sendPrefixShares(Socket &chl, const std::vector<std::vector<block>> &shares, soprf_runtime::Stats *stats)
 {
     std::vector<u64> sizes;
     std::vector<block> flat;
@@ -95,7 +95,7 @@ void recvPrefixShares(Socket &chl,
                       u64 expected_rows,
                       std::vector<std::vector<block>> &shares,
                       u64 &flat_size,
-                      simulate_soprf::Stats *stats)
+                      soprf_runtime::Stats *stats)
 {
     std::vector<u64> sizes(expected_rows);
     const u64 sent_before = stats == nullptr ? 0 : chl.bytesSent();
@@ -130,7 +130,7 @@ void recvPrefixShares(Socket &chl,
 } // namespace
 
 
-void dIDGSender(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<block> &id_Q, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats, bool use_sparse_prefix){
+void dIDGSender(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<block> &id_Q, soprf_runtime::Stats *soprf_stats, ecss_runtime::Stats *ecss_stats, bool use_sparse_prefix){
 
     std::vector<std::vector<block>> sender_all_prefix(numElements_m * dimension);
     //use prefix path
@@ -202,7 +202,7 @@ void dIDGSender(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, 
                 A_map_keys[soprf_real_key_size] = final_key;
                 A_map_values[soprf_real_key_size] = random;
 
-                F_sk_values[soprf_real_key_size] = simulate_soprf::value(final_key, kDIdgReceiverPrfDomain);
+                F_sk_values[soprf_real_key_size] = soprf_runtime::value(final_key, kDIdgReceiverPrfDomain);
 
                 sender_soprf_outputR[index][v] = prng.get<block>();
                 // receiver_soprf_outputR[index][v] = F_sk_values[soprf_real_key_size] - sender_soprf_outputR[index][v];
@@ -300,7 +300,7 @@ void dIDGSender(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, 
     for (u64 i = 0; i < soprf_real_key_size; i++)
     {
         used_okvs_keys[i] = final_okvs_keys[i];
-        block sender_F_sk_x = simulate_soprf::value(used_okvs_keys[i], kDIdgSenderPrfDomain);
+        block sender_F_sk_x = soprf_runtime::value(used_okvs_keys[i], kDIdgSenderPrfDomain);
         used_okvs_values[i] = final_okvs_values[i] + sender_F_sk_x;
     }
     addLocalSoprfStats(soprf_stats, soprf_real_key_size, sender_value_begin);
@@ -393,7 +393,7 @@ void dIDGSender(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, 
     // we can use ideal ecss, because sOPRF is ideal, we should keep dIDG is ideal function
 
     {
-        simulate_ecss::Scope ecss_scope(chl, ecss_stats, count_ecss_input);
+        ecss_runtime::Scope ecss_scope(chl, ecss_stats, count_ecss_input);
         std::vector<block> receiver_ecss_input(count_ecss_input);
         coproto::sync_wait(chl.recv(receiver_ecss_input));
 
@@ -412,12 +412,12 @@ void dIDGSender(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, 
     std::vector<block> sigma_S_apostrophe(numElements_m);
 
     {
-        simulate_ecss::Scope ecss_send_scope(chl, ecss_stats, prepare_ecss_input.size());
+        ecss_runtime::Scope ecss_send_scope(chl, ecss_stats, prepare_ecss_input.size());
         coproto::sync_wait(chl.send(prepare_ecss_input));
     }
 
     {
-        simulate_ecss::Scope ecss_recv_scope(chl, ecss_stats, 0);
+        ecss_runtime::Scope ecss_recv_scope(chl, ecss_stats, 0);
         coproto::sync_wait(chl.recv(sigma_S_apostrophe));
     }
 
@@ -507,7 +507,7 @@ void dIDGSender(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, 
 
 
 
-void dIDGReceiver(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<block> &id_W, u64 &receiver_soprf_num, simulate_soprf::Stats *soprf_stats, simulate_ecss::Stats *ecss_stats, bool use_sparse_prefix){
+void dIDGReceiver(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<block> &id_W, u64 &receiver_soprf_num, soprf_runtime::Stats *soprf_stats, ecss_runtime::Stats *ecss_stats, bool use_sparse_prefix){
     
     std::vector<std::vector<block>> receiver_all_prefix(numElements_n * dimension);
     // use prefix path
@@ -579,7 +579,7 @@ void dIDGReceiver(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension
                 B_map_keys[soprf_real_key_size] = final_key;
                 B_map_values[soprf_real_key_size] = random;
 
-                F_sk_values[soprf_real_key_size] = simulate_soprf::value(final_key, kDIdgSenderPrfDomain);
+                F_sk_values[soprf_real_key_size] = soprf_runtime::value(final_key, kDIdgSenderPrfDomain);
 
                 sender_soprf_outputS[index][v] = prng.get<block>();
                 // receiver_soprf_outputS[index][v] = F_sk_values[soprf_real_key_size] - sender_soprf_outputS[index][v];
@@ -730,7 +730,7 @@ void dIDGReceiver(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension
     for (u64 i = 0; i < soprf_real_key_size; i++)
     {
         used_okvs_keys[i] = final_okvs_keys[i];
-        block receiver_F_sk_x = simulate_soprf::value(used_okvs_keys[i], kDIdgReceiverPrfDomain);
+        block receiver_F_sk_x = soprf_runtime::value(used_okvs_keys[i], kDIdgReceiverPrfDomain);
         used_okvs_values[i] =  final_okvs_values[i] + receiver_F_sk_x;
     }
     addLocalSoprfStats(soprf_stats, soprf_real_key_size, receiver_value_begin);
@@ -758,14 +758,14 @@ void dIDGReceiver(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension
     // we need use ideal ecss to keep dIDG is ideal function
     // r^R_i,k,v
     {
-        simulate_ecss::Scope ecss_send_scope(chl, ecss_stats, prepare_ecss_input.size());
+        ecss_runtime::Scope ecss_send_scope(chl, ecss_stats, prepare_ecss_input.size());
         coproto::sync_wait(chl.send(prepare_ecss_input));
     }
 
 
     std::vector<block> sigma_R_apostrophe(numElements_n);
     {
-        simulate_ecss::Scope ecss_recv_scope(chl, ecss_stats, 0);
+        ecss_runtime::Scope ecss_recv_scope(chl, ecss_stats, 0);
         coproto::sync_wait(chl.recv(sigma_R_apostrophe));
     }
 
@@ -802,7 +802,7 @@ void dIDGReceiver(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension
     }
 
     {
-        simulate_ecss::Scope ecss_scope(chl, ecss_stats, count_ecss_input);
+        ecss_runtime::Scope ecss_scope(chl, ecss_stats, count_ecss_input);
         std::vector<block> sender_ecss_input(count_ecss_input);
         coproto::sync_wait(chl.recv(sender_ecss_input));
 

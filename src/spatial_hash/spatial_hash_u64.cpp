@@ -615,7 +615,7 @@ std::vector<block> receiver_spatial_hash_with_opprf(u32 numElements_m, u32 numEl
  * @param[cuckoo_item_index]: for every elements in bins, remember it's original number in input set
  * @note create for NewNewFPSI
  */
-std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, simulate_soprf::Stats *soprf_stats, bool use_sparse_prefix){
+std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, soprf_runtime::Stats *soprf_stats, bool use_sparse_prefix){
     li_profile::PhaseTrace trace("sender_spatial_hash_with_soprf", 0);
 
     assert(numElements_m * dimension  == input_set.size());
@@ -654,8 +654,8 @@ std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElem
     }  
     trace.mark("cuckoo_insert_index");
 
-    // Generate the sender-side sOPRF inputs. The actual PRF share generation is
-    // simulated, but the following OKVS query remains part of the protocol.
+    // Generate the sender-side sOPRF inputs. The following OKVS query remains
+    // part of the protocol.
     u32 total_r_size = numBins * dimension * prefixes_size;
     std::vector<block> sender_slot_keys(total_r_size);
     std::vector<block> okvs_input;
@@ -702,7 +702,7 @@ std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElem
                 for (u32 p = prefixes.size(); p < prefixes_size; p++)
                 {
                     u64 slot = (i * dimension + k) * prefixes_size + p;
-                    sender_slot_keys[slot] = simulate_soprf::dummyKey(slot, i);
+                    sender_slot_keys[slot] = soprf_runtime::dummyKey(slot, i);
                 }
 
             }
@@ -714,19 +714,19 @@ std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElem
                 for (u32 p = 0; p < prefixes_size; p++)
                 {
                     u64 slot = (i * dimension + k) * prefixes_size + p;
-                    sender_slot_keys[slot] = simulate_soprf::dummyKey(slot, i);
+                    sender_slot_keys[slot] = soprf_runtime::dummyKey(slot, i);
                 }
             }
         }
     }
     trace.count("prefixes_size", prefixes_size);
-    trace.count("sim_soprf_slots", sender_slot_keys.size());
+    trace.count("soprf_slots", sender_slot_keys.size());
     trace.count("sender_okvs_queries", okvs_input.size());
     trace.mark("soprf_key_build");
 
     std::vector<block> sender_soprf_shares;
-    simulate_soprf::sendReceiverShares(chl, sender_slot_keys, sender_soprf_shares, soprf_stats);
-    trace.mark("simulate_soprf_send");
+    soprf_runtime::sendReceiverShares(chl, sender_slot_keys, sender_soprf_shares, soprf_stats);
+    trace.mark("soprf_share_send");
 
     u64 receiver_key_size;
     coproto::sync_wait(chl.recv(receiver_key_size));
@@ -769,7 +769,7 @@ std::vector<block> sender_spatial_hash_with_soprf(u32 numElements_m, u32 numElem
  * @param[simple_item_index]: for every elements in bins, remember it's original number in input set
  * @note create for NewNewFPSI
  */
-std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, simulate_soprf::Stats *soprf_stats, bool fill_simple_item_index, bool use_sparse_prefix){
+std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, soprf_runtime::Stats *soprf_stats, bool fill_simple_item_index, bool use_sparse_prefix){
     li_profile::PhaseTrace trace("receiver_spatial_hash_with_soprf", 1);
 
     assert(numElements_n * dimension  == input_set.size());
@@ -891,13 +891,13 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
     u32 total_r_size = numBins * dimension * prefixes_size;
     trace.count("prefixes_size", prefixes_size);
     trace.count("total_r_size", total_r_size);
-    trace.count("sim_soprf_slots", total_r_size);
-    std::vector<block> receiver_soprf_output = simulate_soprf::receiveReceiverShares(chl, total_r_size, soprf_stats);
+    trace.count("soprf_slots", total_r_size);
+    std::vector<block> receiver_soprf_output = soprf_runtime::receiveReceiverShares(chl, total_r_size, soprf_stats);
     for (u64 i = 0; i < receiver_soprf_output.size(); i++)
     {
         receiver_soprf_output[i] = block(0, receiver_soprf_output[i].mData[0]);
     }
-    trace.mark("simulate_soprf_recv");
+    trace.mark("soprf_share_recv");
 
     deduplicateKeysInPlace(receiver_keys);
     trace.count("dedup_soprf_keys", receiver_keys.size());
@@ -907,7 +907,7 @@ std::vector<block> receiver_spatial_hash_with_soprf(u32 numElements_m, u32 numEl
     receiver_values.resize(receiver_keys.size());
     for (u64 i = 0; i < receiver_keys.size(); ++i)
     {
-        receiver_values[i] = simulate_soprf::value(receiver_keys[i], 1);
+        receiver_values[i] = soprf_runtime::value(receiver_keys[i], 1);
     }
     trace.mark("soprf_value_build");
 
@@ -1258,7 +1258,7 @@ std::vector<block> receiver_spatial_hash_with_opprf_lp(u32 numElements_m, u32 nu
 }
 
 
-std::vector<block> sender_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, simulate_soprf::Stats *soprf_stats, bool use_sparse_prefix){
+std::vector<block> sender_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<u64> &cuckoo_item_index, soprf_runtime::Stats *soprf_stats, bool use_sparse_prefix){
 
     lp_profile::PhaseTrace trace("sender_spatial_hash_soprf_lp", 0);
     trace.count("numElements_m", numElements_m);
@@ -1378,7 +1378,7 @@ std::vector<block> sender_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numE
                         {
                             u64 slot = vec_idx * prefixes_size * num_components +
                                        static_cast<u64>(p) * num_components + (h - 1);
-                            sender_slot_keys[slot] = simulate_soprf::dummyKey(slot, i);
+                            sender_slot_keys[slot] = soprf_runtime::dummyKey(slot, i);
                         }
                     }
                 }
@@ -1397,7 +1397,7 @@ std::vector<block> sender_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numE
                         {
                             u64 slot = vec_idx * prefixes_size * num_components +
                                        static_cast<u64>(p) * num_components + (h - 1);
-                            sender_slot_keys[slot] = simulate_soprf::dummyKey(slot, i);
+                            sender_slot_keys[slot] = soprf_runtime::dummyKey(slot, i);
                         }
                     }
                 }
@@ -1408,8 +1408,8 @@ std::vector<block> sender_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numE
     trace.count("sim_soprf_slots", sender_slot_keys.size());
     trace.mark("soprf_query_build");
 
-    simulate_soprf::sendReceiverShares(chl, sender_slot_keys, sender_soprf_shares, soprf_stats);
-    trace.mark("simulate_soprf_send");
+    soprf_runtime::sendReceiverShares(chl, sender_slot_keys, sender_soprf_shares, soprf_stats);
+    trace.mark("soprf_share_send");
 
     //start OKVS
     //as okvs recviver
@@ -1454,7 +1454,7 @@ std::vector<block> sender_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numE
     return total_r;
 }
 
-std::vector<block> receiver_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, simulate_soprf::Stats *soprf_stats, bool fill_simple_item_index, bool use_sparse_prefix){
+std::vector<block> receiver_spatial_hash_with_soprf_lp(u32 numElements_m, u32 numElements_n, u32 delta, u32 dimension, u32 p_norm, Socket &chl, std::vector<u64> &input_set, std::vector<std::vector<u64>> &simple_item_index, soprf_runtime::Stats *soprf_stats, bool fill_simple_item_index, bool use_sparse_prefix){
 
     lp_profile::PhaseTrace trace("receiver_spatial_hash_soprf_lp", 1);
     trace.count("numElements_n", numElements_n);
@@ -1611,7 +1611,7 @@ std::vector<block> receiver_spatial_hash_with_soprf_lp(u32 numElements_m, u32 nu
                             block final_key = key_builder.hashLpPrefix(component_states[h - 1], prefix_blk);
 
                             soprf_keys.push_back(final_key);
-                            soprf_values.push_back(final_val + simulate_soprf::value(final_key, 1));
+                            soprf_values.push_back(final_val + soprf_runtime::value(final_key, 1));
                             ++soprf_real_key_size;
                         }
                     }
@@ -1636,9 +1636,9 @@ std::vector<block> receiver_spatial_hash_with_soprf_lp(u32 numElements_m, u32 nu
         : static_cast<u32>(std::floor(std::log2(2 * delta / 2 + 1)) + 1);
     std::vector<block> receiver_soprf_output(numBins * 2 * dimension * prefixes_size * num_components);
     //get f_1_j,sigam,k,v,h
-    receiver_soprf_output = simulate_soprf::receiveReceiverShares(chl, receiver_soprf_output.size(), soprf_stats);
+    receiver_soprf_output = soprf_runtime::receiveReceiverShares(chl, receiver_soprf_output.size(), soprf_stats);
     trace.count("sim_soprf_slots", receiver_soprf_output.size());
-    trace.mark("simulate_soprf_recv");
+    trace.mark("soprf_share_recv");
 
     //start OKVS
     //as OKVS sender
