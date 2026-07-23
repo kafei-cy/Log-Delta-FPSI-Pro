@@ -257,7 +257,6 @@ RunResult runOnce(const ProtocolCase &protocol,
                   bool checkCorrectness)
 {
     PreparedInput prepared = makePreparedInput(numElements, interSize, dimension, delta, inputMode);
-
     auto sockets = coproto::AsioSocket::makePair();
 
     std::vector<u64> senderOutput;
@@ -472,21 +471,28 @@ int main(int argc, char **argv)
     const u32 warmup = cmd.getOr("warmup", 0);
     const InputMode inputMode = parseInputMode(cmd.getOr("input", std::string("exact")));
     const bool noCheck = cmd.isSet("nc");
-    const bool profile = cmd.isSet("profile");
-    const bool twoProcessMode = cmd.isSet("r");
+    const bool makePairMode = cmd.isSet("makePair");
+    const bool hasRole = cmd.isSet("r");
     const u32 role = cmd.getOr("r", 0);
     log_delta::opprf::setBackend(log_delta::opprf::Backend::Custom);
-    log_delta::apart_l_infty::profile::setEnabled(profile);
 
     if (interSize > numElements) {
         std::cerr << "Invalid parameters: -s must be <= set size." << std::endl;
         return 1;
     }
-    if (twoProcessMode && role > 1) {
+    if (makePairMode && hasRole) {
+        std::cerr << "Invalid mode: -makePair cannot be combined with -r." << std::endl;
+        return 1;
+    }
+    if (!makePairMode && !hasRole) {
+        std::cerr << "Two-process mode is the default. Specify -r 0 or -r 1, or use -makePair explicitly." << std::endl;
+        return 1;
+    }
+    if (!makePairMode && role > 1) {
         std::cerr << "Invalid parameters: -r must be 0 or 1." << std::endl;
         return 1;
     }
-    if (twoProcessMode && selectedProtocol == 0) {
+    if (!makePairMode && selectedProtocol == 0) {
         std::cerr << "Two-process mode requires a single -proto value: 1/2/3/4/5." << std::endl;
         return 1;
     }
@@ -497,12 +503,11 @@ int main(int argc, char **argv)
               << ", d=" << dimension
               << ", delta=" << delta
               << ", input=" << inputModeName(inputMode)
-              << (twoProcessMode ? ", mode=two-process" : ", mode=makePair")
-              << (twoProcessMode ? ", role=" : "")
-              << (twoProcessMode ? std::to_string(role) : "")
+              << ", mode=" << (makePairMode ? "makePair" : "two-process")
+              << (makePairMode ? "" : ", role=")
+              << (makePairMode ? "" : std::to_string(role))
               << ", reps=" << reps
-              << ", warmup=" << warmup
-              << ", profile=" << (profile ? 1 : 0) << std::endl;
+              << ", warmup=" << warmup << std::endl;
 
     bool ranAny = false;
     for (const auto &protocol : protocolCases()) {
@@ -511,66 +516,64 @@ int main(int argc, char **argv)
         }
 
         ranAny = true;
-        if (twoProcessMode) {
+        if (makePairMode) {
             for (u32 i = 0; i < warmup; ++i) {
-                runOnceNetwork(protocol, role, numElements, interSize, dimension, delta, inputMode, !noCheck);
+                runOnce(protocol, numElements, interSize, dimension, delta, inputMode, !noCheck);
             }
 
             double totalMs = 0;
             double totalMb = 0;
             u64 lastMatches = 0;
             for (u32 i = 0; i < reps; ++i) {
-                RunResult result = runOnceNetwork(protocol, role, numElements, interSize, dimension, delta, inputMode, !noCheck);
+                RunResult result = runOnce(protocol, numElements, interSize, dimension, delta, inputMode, !noCheck);
                 totalMs += result.milliseconds;
                 totalMb += result.megabytes;
                 lastMatches = result.matches;
             }
 
-            if (role == 1) {
-                std::cout << std::fixed << std::setprecision(3)
-                          << protocol.name
-                          << " time_ms=" << (totalMs / reps)
-                          << " comm_MB=" << (totalMb / reps)
-                          << " matches=" << lastMatches;
+            std::cout << std::fixed << std::setprecision(3)
+                      << protocol.name
+                      << " time_ms=" << (totalMs / reps)
+                      << " comm_MB=" << (totalMb / reps)
+                      << " matches=" << lastMatches;
 
-                if (!noCheck) {
-                    std::cout << " [SUCCESS]";
-                }
-                std::cout << std::endl;
+            if (!noCheck) {
+                std::cout << " [SUCCESS]";
             }
+            std::cout << std::endl;
             continue;
         }
 
         for (u32 i = 0; i < warmup; ++i) {
-            runOnce(protocol, numElements, interSize, dimension, delta, inputMode, !noCheck);
+            runOnceNetwork(protocol, role, numElements, interSize, dimension, delta, inputMode, !noCheck);
         }
 
         double totalMs = 0;
         double totalMb = 0;
         u64 lastMatches = 0;
         for (u32 i = 0; i < reps; ++i) {
-            RunResult result = runOnce(protocol, numElements, interSize, dimension, delta, inputMode, !noCheck);
+            RunResult result = runOnceNetwork(protocol, role, numElements, interSize, dimension, delta, inputMode, !noCheck);
             totalMs += result.milliseconds;
             totalMb += result.megabytes;
             lastMatches = result.matches;
         }
 
-        const double avgMs = totalMs / reps;
-        const double avgMb = totalMb / reps;
-        std::cout << std::fixed << std::setprecision(3)
-                  << protocol.name
-                  << " time_ms=" << avgMs
-                  << " comm_MB=" << avgMb
-                  << " matches=" << lastMatches;
+        if (role == 1) {
+            std::cout << std::fixed << std::setprecision(3)
+                      << protocol.name
+                      << " time_ms=" << (totalMs / reps)
+                      << " comm_MB=" << (totalMb / reps)
+                      << " matches=" << lastMatches;
 
-        if (!noCheck) {
-            std::cout << " [SUCCESS]";
+            if (!noCheck) {
+                std::cout << " [SUCCESS]";
+            }
+            std::cout << std::endl;
         }
-        std::cout << std::endl;
     }
 
     if (!ranAny) {
-        std::cerr << "Unknown -proto value. Use 0 for all, or 1/2/3/4/5." << std::endl;
+        std::cerr << "Unknown -proto value. Use 0 for all in -makePair mode, or 1/2/3/4/5." << std::endl;
         return 1;
     }
 

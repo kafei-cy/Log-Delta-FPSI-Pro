@@ -18,8 +18,8 @@ INPUT_MODE="fuzzy"
 PROTO=0
 REPS=1
 WARMUP=0
-PROFILE=0
 NO_CHECK=0
+MAKE_PAIR=0
 
 usage() {
   cat <<'EOF'
@@ -52,8 +52,8 @@ Options:
   --proto VALUE           Protocol selector passed to li_apart/lp_apart, default: 0
   --reps VALUE            Repeat count passed to executables, default: 1
   --warmup VALUE          Warmup count passed to executables, default: 0
-  --profile               Pass -profile and keep profile output in the log
   --nc                    Disable correctness check in executables
+  --make-pair             Explicitly use in-process makePair mode
   -h, --help              Show this help
 EOF
 }
@@ -122,13 +122,6 @@ append_summary_rows() {
   fi
 }
 
-use_twoproc() {
-  local mm="$1"
-  local dimension="$2"
-
-  [[ "${mm}" == "16" && "${dimension}" == "4" ]]
-}
-
 run_case() {
   local executable="$1"
   local metric="$2"
@@ -142,9 +135,6 @@ run_case() {
   if [[ -n "${p_norm}" ]]; then
     cmd+=("-p" "${p_norm}")
   fi
-  if [[ "${PROFILE}" -eq 1 ]]; then
-    cmd+=("-profile")
-  fi
   if [[ "${NO_CHECK}" -eq 1 ]]; then
     cmd+=("-nc")
   fi
@@ -152,7 +142,14 @@ run_case() {
   local output=""
   local status=0
 
-  if use_twoproc "${mm}" "${dimension}"; then
+  if [[ "${MAKE_PAIR}" -eq 1 ]]; then
+    cmd+=("-makePair")
+    log_line "Running(makePair): ${cmd[*]}"
+    output="$(
+      cd "${BUILD_DIR}" || exit 1
+      "${cmd[@]}" 2>&1
+    )" || status=$?
+  else
     local cmd0=("${cmd[@]}" "-r" "0")
     local cmd1=("${cmd[@]}" "-r" "1")
     local tmp0 tmp1
@@ -183,12 +180,6 @@ run_case() {
     if [[ "${status0}" -ne 0 || "${status1}" -ne 0 ]]; then
       status=1
     fi
-  else
-    log_line "Running: ${cmd[*]}"
-    output="$(
-      cd "${BUILD_DIR}" || exit 1
-      "${cmd[@]}" 2>&1
-    )" || status=$?
   fi
 
   printf '%s\n' "${output}" | tee -a "${LOG_FILE}"
@@ -208,6 +199,7 @@ run_li_case() {
   local dimension="$2"
   local delta="$3"
   local proto_id="$4"
+
   run_case "li_apart" "L_infty" "${mm}" "${dimension}" "${delta}" "" "${proto_id}"
 }
 
@@ -217,6 +209,7 @@ run_lp_case() {
   local delta="$3"
   local p_norm="$4"
   local proto_id="$5"
+
   run_case "lp_apart" "L_p" "${mm}" "${dimension}" "${delta}" "${p_norm}" "${proto_id}"
 }
 
@@ -307,12 +300,12 @@ while [[ $# -gt 0 ]]; do
       WARMUP="$2"
       shift 2
       ;;
-    --profile)
-      PROFILE=1
-      shift
-      ;;
     --nc)
       NO_CHECK=1
+      shift
+      ;;
+    --make-pair)
+      MAKE_PAIR=1
       shift
       ;;
     -h|--help)
@@ -366,7 +359,11 @@ log_line "p list          : ${P_LIST[*]}"
 log_line "s               : ${INTERSECTION}"
 log_line "input           : ${INPUT_MODE}"
 log_line "proto           : ${PROTO}"
-log_line "execution       : sequential, one command at a time; mm=16,d=4 uses two-process mode"
+if [[ "${MAKE_PAIR}" -eq 1 ]]; then
+  log_line "execution       : explicit makePair mode"
+else
+  log_line "execution       : two-process mode for every apart protocol"
+fi
 log_line "===================================================="
 
 failed=0

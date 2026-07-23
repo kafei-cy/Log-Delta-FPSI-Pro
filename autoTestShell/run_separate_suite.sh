@@ -19,8 +19,8 @@ INPUT_MODE="fuzzy"
 PROTO=0
 REPS=1
 WARMUP=0
-PROFILE=0
 NO_CHECK=0
+MAKE_PAIR=0
 
 usage() {
   cat <<'EOF'
@@ -54,8 +54,8 @@ Options:
   --proto VALUE           Protocol selector passed to li_sep/lp_sep, default: 0
   --reps VALUE            Repeat count passed to executables, default: 1
   --warmup VALUE          Warmup count passed to executables, default: 0
-  --profile               Pass -profile and keep profile output in the log
   --nc                    Disable correctness check in executables
+  --make-pair             Explicitly use in-process makePair mode
   -h, --help              Show this help
 EOF
 }
@@ -125,7 +125,7 @@ append_summary_rows() {
   fi
 }
 
-use_twoproc_full_prefix() {
+use_full_prefix() {
   local executable="$1"
   local mm="$2"
   local dimension="$3"
@@ -152,9 +152,6 @@ run_case() {
   if [[ -n "${p_norm}" ]]; then
     cmd+=("-p" "${p_norm}")
   fi
-  if [[ "${PROFILE}" -eq 1 ]]; then
-    cmd+=("-profile")
-  fi
   if [[ "${NO_CHECK}" -eq 1 ]]; then
     cmd+=("-nc")
   fi
@@ -162,15 +159,26 @@ run_case() {
   local output=""
   local status=0
 
-  if use_twoproc_full_prefix "${executable}" "${mm}" "${dimension}" "${delta}" "${p_norm}"; then
-    local cmd0=("${cmd[@]}" "-prefix" "full" "-r" "0")
-    local cmd1=("${cmd[@]}" "-prefix" "full" "-r" "1")
+  if use_full_prefix "${executable}" "${mm}" "${dimension}" "${delta}" "${p_norm}"; then
+    cmd+=("-prefix" "full")
+  fi
+
+  if [[ "${MAKE_PAIR}" -eq 1 ]]; then
+    cmd+=("-makePair")
+    log_line "Running(makePair): ${cmd[*]}"
+    output="$(
+      cd "${BUILD_DIR}" || exit 1
+      "${cmd[@]}" 2>&1
+    )" || status=$?
+  else
+    local cmd0=("${cmd[@]}" "-r" "0")
+    local cmd1=("${cmd[@]}" "-r" "1")
     local tmp0 tmp1
     tmp0="$(mktemp)"
     tmp1="$(mktemp)"
 
-    log_line "Running(two-process/full-prefix): ${cmd0[*]} &"
-    log_line "Running(two-process/full-prefix): ${cmd1[*]}"
+    log_line "Running(two-process): ${cmd0[*]} &"
+    log_line "Running(two-process): ${cmd1[*]}"
 
     (
       cd "${BUILD_DIR}" || exit 1
@@ -193,12 +201,6 @@ run_case() {
     if [[ "${status0}" -ne 0 || "${status1}" -ne 0 ]]; then
       status=1
     fi
-  else
-    log_line "Running: ${cmd[*]}"
-    output="$(
-      cd "${BUILD_DIR}" || exit 1
-      "${cmd[@]}" 2>&1
-    )" || status=$?
   fi
 
   printf '%s\n' "${output}" | tee -a "${LOG_FILE}"
@@ -305,12 +307,12 @@ while [[ $# -gt 0 ]]; do
       WARMUP="$2"
       shift 2
       ;;
-    --profile)
-      PROFILE=1
-      shift
-      ;;
     --nc)
       NO_CHECK=1
+      shift
+      ;;
+    --make-pair)
+      MAKE_PAIR=1
       shift
       ;;
     -h|--help)
@@ -368,7 +370,11 @@ log_line "p list          : ${P_LIST[*]}"
 log_line "s               : ${INTERSECTION}"
 log_line "input           : ${INPUT_MODE}"
 log_line "proto           : ${PROTO}"
-log_line "execution       : sequential, one command at a time"
+if [[ "${MAKE_PAIR}" -eq 1 ]]; then
+  log_line "execution       : explicit makePair mode"
+else
+  log_line "execution       : two-process mode for every separate protocol"
+fi
 log_line "===================================================="
 
 failed=0

@@ -6,7 +6,7 @@ Log-Delta-FPSI: An efficient C++ implementation of Fuzzy PSI protocols, featurin
 
 ### Required libraries
 
-Our code has been tested on Ubuntu 22.04, with g++ 11.4.0.
+Our code has been tested on Ubuntu 24.04, with g++ 13.3.0.
 
 To install the required libraries and tools, run the following shell commands:
 
@@ -61,30 +61,52 @@ make -j$(nproc)
 
 ### Test for Log-Delta-FPSI
 
+The test executables use real two-process TCP mode by default. Start role `0` in
+the background and then start role `1` with the same parameters. Two-process
+mode requires one explicit protocol selector.
+
 For apart $L_{\infty}$ protocols:
 
 ```bash
-#in Log-Delta-FPSI/build
-./li_apart -mm 8 -s 32 -d 2 -delta 256
+# in Log-Delta-FPSI/build
+./li_apart -mm 8 -s 32 -d 2 -delta 256 -proto 1 -r 0 &
+./li_apart -mm 8 -s 32 -d 2 -delta 256 -proto 1 -r 1
+wait
 ```
 
 For apart $L_p$ protocols:
 
 ```bash
-#in Log-Delta-FPSI/build
-./lp_apart -mm 8 -s 32 -d 2 -delta 256 -p 2
+# in Log-Delta-FPSI/build
+./lp_apart -mm 8 -s 32 -d 2 -delta 256 -p 2 -proto 1 -r 0 &
+./lp_apart -mm 8 -s 32 -d 2 -delta 256 -p 2 -proto 1 -r 1
+wait
 ```
 
 For separate $L_{\infty}$ protocols:
 
 ```bash
-./li_sep -mm 8 -s 32 -d 2 -delta 256
+./li_sep -mm 8 -s 32 -d 2 -delta 256 -proto 1 -r 0 &
+./li_sep -mm 8 -s 32 -d 2 -delta 256 -proto 1 -r 1
+wait
 ```
 
 For separate $L_p$ protocols:
 
 ```bash
-./lp_sep -mm 8 -s 32 -d 2 -delta 256 -p 2
+./lp_sep -mm 8 -s 32 -d 2 -delta 256 -p 2 -proto 1 -r 0 &
+./lp_sep -mm 8 -s 32 -d 2 -delta 256 -p 2 -proto 1 -r 1
+wait
+```
+
+Use in-process `makePair` mode only when it is explicitly requested. In this
+mode, `-proto 0` can run every protocol in the selected executable:
+
+```bash
+./li_apart -mm 8 -s 32 -d 2 -delta 256 -proto 0 -makePair
+./lp_apart -mm 8 -s 32 -d 2 -delta 256 -p 2 -proto 0 -makePair
+./li_sep -mm 8 -s 32 -d 2 -delta 256 -proto 0 -makePair
+./lp_sep -mm 8 -s 32 -d 2 -delta 256 -p 2 -proto 0 -makePair
 ```
 
 #### Flags
@@ -96,8 +118,11 @@ Common flags:
 - `-s`: planted intersection size, default `32`
 - `-d`: dimension, default `2`
 - `-delta`: fuzzy threshold, default `256`
-- `-proto`: protocol selector, `0` runs all protocols in the selected family
+- `-proto`: protocol selector; two-process mode requires one protocol, while
+  `0` runs all protocols in explicit `-makePair` mode
 - `-input`: input mode, `exact`, `fuzzy`, `boundary`, or `mixed`
+- `-r`: role `0` or `1` for the default two-process mode
+- `-makePair`: explicitly use in-process paired sockets instead of TCP processes
 
 $L_{p}$-only flag:
 
@@ -105,7 +130,7 @@ $L_{p}$-only flag:
 
 #### Protocol selectors
 
-Use `-proto 0` to run all protocols in the selected executable.
+Use `-proto 0` with `-makePair` to run all protocols in the selected executable.
 
 For `li_apart` and `li_sep`:
 
@@ -137,6 +162,8 @@ chmod +x autoTestShell/run_separate_suite.sh autoTestShell/run_apart_suite.sh
 
 #### Run the full separate test
 
+Both automated scripts use two-process mode for every protocol by default.
+
 Default parameter:
 
 - `mm = 8,12,16`
@@ -157,6 +184,14 @@ Default parameter:
 ```bash
 #in Log-Delta-FPSI
 ./autoTestShell/run_apart_suite.sh --d-list 2,3,4
+```
+
+To explicitly run either suite with in-process paired sockets, add
+`--make-pair`:
+
+```bash
+./autoTestShell/run_separate_suite.sh --make-pair
+./autoTestShell/run_apart_suite.sh --d-list 2,3,4 --make-pair
 ```
 
 #### Run a smaller test

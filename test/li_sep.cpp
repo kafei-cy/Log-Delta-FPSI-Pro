@@ -393,6 +393,94 @@ RunResult runOnce(const ProtocolCase &protocol,
     return result;
 }
 
+RunResult runOnceNetwork(const ProtocolCase &protocol,
+                         u32 role,
+                         u32 numElements,
+                         u32 interSize,
+                         u32 dimension,
+                         u32 delta,
+                         InputMode inputMode,
+                         bool checkCorrectness)
+{
+    PreparedInput prepared = makePreparedInput(numElements, interSize, dimension, delta, inputMode);
+    Socket chl = coproto::asioConnect("localhost:" + std::to_string(PORT + 302), role);
+
+    std::vector<u64> output;
+    u64 receiverSoprfNum = 0;
+    soprf_runtime::Stats soprfStats;
+    ecss_runtime::Stats ecssStats;
+    std::vector<u64> &partyInput = role == 0 ? prepared.senderInput : prepared.receiverInput;
+
+    const auto begin = std::chrono::steady_clock::now();
+    protocol.fn(role, numElements, numElements, dimension, delta, partyInput, chl, output, receiverSoprfNum, &soprfStats, &ecssStats);
+    const auto end = std::chrono::steady_clock::now();
+    coproto::sync_wait(chl.flush());
+
+    const double rawMilliseconds = std::chrono::duration<double, std::milli>(end - begin).count();
+    const double rawMegabytes = (chl.bytesSent() + chl.bytesReceived()) / 1024.0 / 1024.0;
+    RunResult result;
+    const u64 measuredEcssOps = ecssStats.ops;
+    const bool localMapDIDG = currentDIDGMode() == DIdgMode::LocalMap;
+    const u32 dIdgPrefixesSize = localMapDIDG ? prefix_sparse_size(delta) : fullPrefixSize(delta);
+    const u32 outerPrefixesSize = prefix_sparse_size(delta);
+    const u64 fallbackDIdgSenderSoprfSlots = static_cast<u64>(numElements) * dimension * dIdgPrefixesSize;
+    const u64 dIdgSenderSoprfSlots =
+        (localMapDIDG && measuredEcssOps != 0) ? measuredEcssOps : fallbackDIdgSenderSoprfSlots;
+    const u64 dIdgTheorySoprfSlots = (dIdgSenderSoprfSlots + receiverSoprfNum + 1) / 2;
+    const u64 outerSoprfSlots = protocol.extraSoprfSlots
+        ? static_cast<u64>(output.size()) * dimension * outerPrefixesSize
+        : 0;
+    const u64 totalTheorySoprfSlots = dIdgTheorySoprfSlots + outerSoprfSlots;
+    const u64 fallbackIdealEcssOps = localMapDIDG
+        ? dIdgSenderSoprfSlots
+        : static_cast<u64>(numElements) * dimension * dIdgPrefixesSize + receiverSoprfNum;
+    const u64 idealEcssOps = measuredEcssOps == 0 ? fallbackIdealEcssOps : measuredEcssOps;
+    const double measuredSoprfMs = soprfStats.elapsedMs();
+    const double measuredSoprfMb = soprfStats.bytes() / 1024.0 / 1024.0;
+    const double measuredEcssMs = ecssStats.elapsedMs();
+    const double measuredEcssMb = ecssStats.bytes() / 1024.0 / 1024.0;
+    const double theorySoprfMs = static_cast<double>(totalTheorySoprfSlots) * 7.1 / 1000.0;
+    const double theoryEcssMs = static_cast<double>(idealEcssOps) * 10.0 / 1000.0;
+    const double theorySoprfMb = (static_cast<double>(totalTheorySoprfSlots) * 1174.0 / 8.0) / 1024.0 / 1024.0;
+    const double theoryEcssMb = (static_cast<double>(idealEcssOps) * 610.0 / 8.0) / 1024.0 / 1024.0;
+    result.milliseconds = std::max(0.0, rawMilliseconds - measuredSoprfMs - measuredEcssMs) + theorySoprfMs + theoryEcssMs;
+    result.megabytes = std::max(0.0, rawMegabytes - measuredSoprfMb - measuredEcssMb) + theorySoprfMb + theoryEcssMb;
+    result.rawMilliseconds = rawMilliseconds;
+    result.rawMegabytes = rawMegabytes;
+    result.measuredSoprfMs = measuredSoprfMs;
+    result.measuredSoprfMegabytes = measuredSoprfMb;
+    result.measuredEcssMs = measuredEcssMs;
+    result.measuredEcssMegabytes = measuredEcssMb;
+    result.theorySoprfMs = theorySoprfMs;
+    result.theorySoprfMegabytes = theorySoprfMb;
+    result.theoryEcssMs = theoryEcssMs;
+    result.theoryEcssMegabytes = theoryEcssMb;
+    result.dIdgSenderSoprfSlots = dIdgSenderSoprfSlots;
+    result.dIdgTheorySoprfSlots = dIdgTheorySoprfSlots;
+    result.outerSoprfSlots = outerSoprfSlots;
+    result.totalTheorySoprfSlots = totalTheorySoprfSlots;
+    result.idealEcssOps = idealEcssOps;
+    result.measuredSoprfSlots = soprfStats.slots;
+    result.measuredEcssOps = measuredEcssOps;
+    result.receiverSoprfSlots = receiverSoprfNum;
+
+    std::vector<u64> observedValues = nonAbortOutputValues(output);
+    result.matches = observedValues.size();
+    if (checkCorrectness && role == 1) {
+        std::vector<u64> expectedValues = prepared.expectedOutputValues;
+        std::sort(expectedValues.begin(), expectedValues.end());
+        std::sort(observedValues.begin(), observedValues.end());
+        if (observedValues != expectedValues) {
+            throw std::runtime_error(std::string(protocol.name) + " mismatch in " +
+                                     inputModeName(inputMode) + " mode: expected " +
+                                     std::to_string(expectedValues.size()) + " matches, got " +
+                                     std::to_string(observedValues.size()));
+        }
+    }
+    coproto::sync_wait(chl.close());
+    return result;
+}
+
 void accumulateResult(RunResult &total, const RunResult &value)
 {
     total.milliseconds += value.milliseconds;
@@ -446,13 +534,31 @@ int main(int argc, char **argv)
     const u32 warmup = cmd.getOr("warmup", 0);
     const InputMode inputMode = parseInputMode(cmd.getOr("input", std::string("exact")));
     const bool noCheck = cmd.isSet("nc");
-    const bool profile = cmd.isSet("profile");
+    const bool makePairMode = cmd.isSet("makePair");
+    const bool hasRole = cmd.isSet("r");
+    const u32 role = cmd.getOr("r", 0);
     const DIdgMode didgMode = parseDIDGMode(cmd.getOr("didg", std::string("localmap")));
     log_delta::opprf::setBackend(log_delta::opprf::Backend::RsOpprf);
     setDIDGMode(didgMode);
 
     if (interSize > numElements) {
         std::cerr << "Invalid parameters: -s must be <= set size." << std::endl;
+        return 1;
+    }
+    if (makePairMode && hasRole) {
+        std::cerr << "Invalid mode: -makePair cannot be combined with -r." << std::endl;
+        return 1;
+    }
+    if (!makePairMode && !hasRole) {
+        std::cerr << "Two-process mode is the default. Specify -r 0 or -r 1, or use -makePair explicitly." << std::endl;
+        return 1;
+    }
+    if (!makePairMode && role > 1) {
+        std::cerr << "Invalid parameters: -r must be 0 or 1." << std::endl;
+        return 1;
+    }
+    if (!makePairMode && selectedProtocol == 0) {
+        std::cerr << "Two-process mode requires a single -proto value: 1/2/3/4/5." << std::endl;
         return 1;
     }
 
@@ -463,6 +569,9 @@ int main(int argc, char **argv)
               << ", delta=" << delta
               << ", input=" << inputModeName(inputMode)
               << ", didg=" << dIDGModeName(didgMode)
+              << ", mode=" << (makePairMode ? "makePair" : "two-process")
+              << (makePairMode ? "" : ", role=")
+              << (makePairMode ? "" : std::to_string(role))
               << ", reps=" << reps
               << ", warmup=" << warmup << std::endl;
 
@@ -473,6 +582,34 @@ int main(int argc, char **argv)
         }
 
         ranAny = true;
+        if (!makePairMode) {
+            for (u32 i = 0; i < warmup; ++i) {
+                runOnceNetwork(protocol, role, numElements, interSize, dimension, delta, inputMode, !noCheck);
+            }
+
+            RunResult total;
+            u64 lastMatches = 0;
+            for (u32 i = 0; i < reps; ++i) {
+                RunResult result = runOnceNetwork(protocol, role, numElements, interSize, dimension, delta, inputMode, !noCheck);
+                accumulateResult(total, result);
+                lastMatches = result.matches;
+            }
+
+            if (role == 1) {
+                std::cout << std::fixed << std::setprecision(3)
+                          << protocol.name
+                          << " time_ms=" << (total.milliseconds / reps)
+                          << " comm_MB=" << (total.megabytes / reps)
+                          << " matches=" << lastMatches;
+
+                if (!noCheck) {
+                    std::cout << " [SUCCESS]";
+                }
+                std::cout << std::endl;
+            }
+            continue;
+        }
+
         for (u32 i = 0; i < warmup; ++i) {
             runOnce(protocol, numElements, interSize, dimension, delta, inputMode, !noCheck);
         }
@@ -495,32 +632,10 @@ int main(int argc, char **argv)
             std::cout << " [SUCCESS]";
         }
         std::cout << std::endl;
-        if (profile) {
-            std::cout << "  profile"
-                      << " raw_ms=" << (total.rawMilliseconds / reps)
-                      << " raw_comm_MB=" << (total.rawMegabytes / reps)
-                      << " measured_soprf_ms=" << (total.measuredSoprfMs / reps)
-                      << " measured_soprf_MB=" << (total.measuredSoprfMegabytes / reps)
-                      << " measured_ecss_ms=" << (total.measuredEcssMs / reps)
-                      << " measured_ecss_MB=" << (total.measuredEcssMegabytes / reps)
-                      << " theory_soprf_ms=" << (total.theorySoprfMs / reps)
-                      << " theory_soprf_MB=" << (total.theorySoprfMegabytes / reps)
-                      << " theory_ecss_ms=" << (total.theoryEcssMs / reps)
-                      << " theory_ecss_MB=" << (total.theoryEcssMegabytes / reps)
-                      << " dIDG_sender_soprf_slots=" << (static_cast<double>(total.dIdgSenderSoprfSlots) / reps)
-                      << " dIDG_theory_soprf_slots=" << (static_cast<double>(total.dIdgTheorySoprfSlots) / reps)
-                      << " outer_soprf_slots=" << (static_cast<double>(total.outerSoprfSlots) / reps)
-                      << " total_theory_soprf_slots=" << (static_cast<double>(total.totalTheorySoprfSlots) / reps)
-                      << " measured_soprf_slots=" << (static_cast<double>(total.measuredSoprfSlots) / reps)
-                      << " measured_ecss_ops=" << (static_cast<double>(total.measuredEcssOps) / reps)
-                      << " receiver_soprf_slots=" << (static_cast<double>(total.receiverSoprfSlots) / reps)
-                      << " ideal_ecss_ops=" << (static_cast<double>(total.idealEcssOps) / reps)
-                      << std::endl;
-        }
     }
 
     if (!ranAny) {
-        std::cerr << "Unknown -proto value. Use 0 for all, or 1/2/3/4/5." << std::endl;
+        std::cerr << "Unknown -proto value. Use 0 for all in -makePair mode, or 1/2/3/4/5." << std::endl;
         return 1;
     }
 
