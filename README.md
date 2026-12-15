@@ -1,6 +1,6 @@
 # Log-Delta-FPSI
 
-Log-Delta-FPSI: An efficient C++ implementation of Fuzzy PSI protocols, featuring 16 specialized two-party test drivers for $L_{\infty}$ and $L_p$ metrics.
+Log-Delta-FPSI: An efficient C++ implementation of Fuzzy PSI protocols, as detailed in our PKC 2027 paper. It provides 16 specialized two-party test drivers for $L_{\infty}$ and $L_p$ metrics.
 
 ## Installations
 
